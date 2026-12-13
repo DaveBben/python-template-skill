@@ -7,7 +7,7 @@ A skill for creating python projects utilizing the latest best practices.
 A new project with:
 
 - **One check command:** `./check` runs ruff, mypy, import-linter, semgrep rules, vulture, deptry, zizmor and the tests with a coverage floor. `./check --full` adds pip-audit, gitleaks and mutmut over the modules changed since main.
-- **Claude Code hooks:** `./check` runs at turn end and when a subagent that edited files finishes, and `./check --full` before a pull request opens. `pip install`, blanket `git add`, skipped git hooks, and unknown or brand-new PyPI packages are blocked.
+- **Claude Code hooks:** `./check` runs at turn end and when a subagent that edited files finishes, and `./check --full` before a pull request opens, followed by a review from a second model when the `agy` tool is installed. `pip install`, blanket `git add`, skipped git hooks, and unknown or brand-new PyPI packages are blocked.
 - **pre-commit and CI:** fast checks, typos and gitleaks on commit, the slow ones on push, and a GitHub Actions workflow with a Python version matrix.
 - **An `AGENTS.md`** with the commands, constraints and traps an agent needs, and `CLAUDE.md` as its symlink.
 
