@@ -1,10 +1,11 @@
 # python-template
 
-1 skill. It starts a Python project you mean to keep from a template with every check already wired.
+2 skills. `python-template` starts a kept Python project with every check wired; `python-harness` audits/hardens existing Python repos and compounds bugs into permanent checks.
 
 ## What runs in a session
 
-- **The `python-template` skill:** loads when you ask for a new Python project that is not throwaway, such as "start a new Python CLI called acme_tools". It asks, in one message, for the import name, the directory, a one-sentence description, the copyright holder, and which container and editor files to keep. Then `scripts/new_project.py` builds the project in a temporary directory: it renames the package and every spelling of its name, writes in your description and license holder, runs `git init`, and moves the project into place only once it is complete. The agent then locks and syncs it with uv, installs pre-commit, and is done when the new project's `./check` passes.
-- **No hooks of its own:** the hooks ship inside each new project, in its `.claude/settings.json`.
+- **The `python-template` skill:** loads when you ask for a new Python project that is not throwaway, such as "start a new Python CLI called acme_tools". It asks, in one message, for the import name, the directory, a one-sentence description, the copyright holder, and which container and editor files to keep. Then `scripts/new_project.py` builds the project in a temporary directory, locks and syncs with uv, installs pre-commit, and is done when `./check` passes.
+- **The `python-harness` skill:** loads when auditing or tightening checks on an existing Python repository, adding Playwright browser checks, or turning a recurring bug into a permanent type, Semgrep, `import-linter`, or regression-test guardrail.
+- **No hooks of its own:** the hooks ship inside each new project (`.claude/settings.json`, `.agents/hooks.json`, `.codex/hooks.json`, and `.pre-commit-config.yaml`).
 
 A one-off script, a spike or a notebook skips the skill.

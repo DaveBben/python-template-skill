@@ -83,3 +83,10 @@ repos:
         types: [python]
         pass_filenames: false
         stages: [pre-push]
+      - id: second-model-review
+        name: second-model-review
+        entry: python3 .claude/hooks/gate.py review
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-push]

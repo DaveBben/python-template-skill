@@ -5,7 +5,8 @@
 #                   self-tests, and the tests with the coverage floor
 #   ./check --full  ./check, then pip-audit, gitleaks over the branch's commits,
 #                   the test files changed since main 20 times under CPU load,
-#                   and mutmut over the modules changed since main. Reports
+#                   and mutmut over the modules changed since main, or over all
+#                   of src/ on main itself or with no main to compare. Reports
 #                   known vulnerabilities and surviving mutants, and fails on
 #                   neither. Fails when mutmut cannot run, or a test fails
 #                   under load. For a branch that merges into a branch other
@@ -133,12 +134,18 @@ mcp under semgrep, waits for that package's next release: uv tree --invert --pac
     gitleaks git --redact --no-banner .
   fi
 
-  # mutmut has no diff option, so each module changed since the base is mutated
-  # whole. A shallow clone with no base to diff against skips both steps.
   if [ -z "$base" ]; then
-    echo "tests under load, mutmut: no $base_ref branch to diff against; skipped"
+    echo "tests under load: no $base_ref branch to diff against; skipped"
   else
     tests_under_load "$base"
+  fi
+
+  # mutmut has no diff option, so each module changed since the base is mutated
+  # whole. On the base branch itself, or with no base, a diff would hide work
+  # already committed there, so all of src/ is mutated.
+  if [ -z "$base" ] || [ "$(git rev-parse --abbrev-ref HEAD)" = "$base_ref" ]; then
+    mutmut_report
+  else
     globs=$(git diff --name-only --diff-filter=d "$base" -- 'src/*.py' | sed 's|^src/||; s|\.py$|.*|; s|/|.|g')
     if [ -z "$globs" ]; then
       echo "mutmut: no source changed since $base_ref; skipped"

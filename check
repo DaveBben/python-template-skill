@@ -16,23 +16,28 @@ case $mode in
 esac
 
 skill=skills/python-template/python-template
-uv run --no-project --quiet python - "$skill" <<'PY'
+harness_skill=skills/python-template/python-harness
+uv run --no-project --quiet python - "$skill" "$harness_skill" <<'PY'
 import json, re, sys
 from pathlib import Path
-skill = Path(sys.argv[1])
-front = (skill / "SKILL.md").read_text().split("---")[1]
-name = re.search(r"^name: (.+)$", front, re.M).group(1)
-desc = re.search(r'^description: "(.+)"$', front, re.M).group(1)
+skill_dirs = [Path(arg) for arg in sys.argv[1:]]
+marketplace = json.loads(Path(".claude-plugin/marketplace.json").read_text())["plugins"][0]
 versions = {
-    "SKILL.md": re.search(r'^  version: "(.+)"$', front, re.M).group(1),
     "plugin.json": json.loads(Path("plugins/python-template/.claude-plugin/plugin.json").read_text())["version"],
-    "marketplace.json": json.loads(Path(".claude-plugin/marketplace.json").read_text())["plugins"][0]["version"],
+    "marketplace.json": marketplace["version"],
 }
 errors = []
-if name != skill.name:
-    errors.append(f"SKILL.md name {name!r} must equal its directory {skill.name!r}")
-if len(desc) > 1024:
-    errors.append(f"SKILL.md description is {len(desc)} characters; the limit is 1024")
+for sdir in skill_dirs:
+    front = (sdir / "SKILL.md").read_text().split("---")[1]
+    name = re.search(r"^name: (.+)$", front, re.M).group(1)
+    desc = re.search(r'^description: "(.+)"$', front, re.M).group(1)
+    versions[f"{sdir.name}/SKILL.md"] = re.search(r'^  version: "(.+)"$', front, re.M).group(1)
+    if name != sdir.name:
+        errors.append(f"SKILL.md name {name!r} must equal its directory {sdir.name!r}")
+    if len(desc) > 1024:
+        errors.append(f"{sdir.name}/SKILL.md description is {len(desc)} characters; the limit is 1024")
+    if f"./skills/{sdir.name}" not in marketplace["skills"]:
+        errors.append(f"./skills/{sdir.name} missing from marketplace.json")
 if len(set(versions.values())) != 1:
     errors.append(f"versions differ, bump them together: {versions}")
 sys.exit("\n".join(errors) or None)
@@ -50,7 +55,9 @@ cd "$tmp/p"
 uv lock --quiet
 uv sync --quiet
 uv run ruff check --fix --quiet . && uv run ruff format --quiet .
-./check
+# LOG_LEVEL=verbose is no logging level: it fails the tests unless conftest.py
+# hides the machine's environment from them.
+LOG_LEVEL=verbose ./check
 
 if [ "$mode" = --full ]; then
   # Reported, not gated, as in the template's own ./check --full.

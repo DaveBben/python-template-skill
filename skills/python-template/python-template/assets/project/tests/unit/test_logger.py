@@ -72,6 +72,14 @@ class TestJsonFormatter:
 
         assert "ValueError: boom" in payload["exception"]
 
+    def test_keeps_the_stack_a_caller_asked_for(self) -> None:
+        record = _record()
+        record.stack_info = "Stack (most recent call last):\n  here"
+
+        payload = json.loads(JsonFormatter().format(record))
+
+        assert payload["stack"] == "Stack (most recent call last):\n  here"
+
     def test_extra_cannot_overwrite_core_fields(self) -> None:
         record = _record()
         record.__dict__["level"] = "HIJACKED"

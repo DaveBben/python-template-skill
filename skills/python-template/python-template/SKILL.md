@@ -4,11 +4,11 @@ description: "Use first, before creating any file, whenever a new Python project
 license: MIT
 compatibility: Requires uv 0.9.17 or later and git 2.28 or later.
 metadata:
-  version: "3.3.1"
+  version: "3.4.0"
 ---
 # Python template
 
-`assets/project/` is a src-layout package named `example_project` with every gate already wired: ruff, mypy, import-linter, semgrep rules, vulture, deptry, zizmor, pytest with a coverage floor, pip-audit, gitleaks and mutmut, all behind `./check`, plus Claude Code hooks that run it at turn end and before a pull request, pre-commit, and a CI workflow. Never scaffold a project by hand when this applies.
+`assets/project/` is a src-layout package named `example_project` with every gate already wired: ruff, mypy, import-linter, semgrep rules, vulture, deptry, zizmor, pytest with a coverage floor, pip-audit, gitleaks and mutmut, all behind `./check`, plus cross-harness PR hooks (`.claude/settings.json`, `.agents/hooks.json`, `.codex/hooks.json`), a branch-only `pre-push` second-model review hook, pre-commit, and a CI workflow. Never scaffold a project by hand when this applies. For auditing, retrofitting, or compounding guardrails in an existing Python repository, use `python-harness`.
 
 ## Ask once
 
@@ -44,4 +44,4 @@ uv run pre-commit install
 
 ## Done
 
-Done is `./check` passing in the new directory. Report that with its result, and what you did not run, such as `./check --full`, which needs gitleaks on the `PATH`. Then offer a first commit that names each top-level path, since a blanket `git add .` is blocked, and creating a GitHub repository, which the person must confirm because it publishes the code.
+Done is `./check` passing in the new directory. Report that with its result, and what you did not run, such as `./check --full`, which needs gitleaks on the `PATH`. If this session began before the project existed, its Claude Code hooks are not loaded: ask the person to restart Claude Code in the new directory before any feature work, because until then nothing runs `./check` at turn end or reviews a pull request. Then offer a first commit that names each top-level path, since a blanket `git add .` is blocked, and creating a GitHub repository, which the person must confirm because it publishes the code.

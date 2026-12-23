@@ -7,3 +7,5 @@
 _.pytest_runtest_makereport  # unused function (tests/conftest.py)
 _.outcome  # unused attribute (tests/conftest.py)
 _.longrepr  # unused attribute (tests/conftest.py)
+# The starting example of a project error. Delete this line once code raises it.
+_.ConfigurationError  # unused class (src/example_project/exceptions.py)

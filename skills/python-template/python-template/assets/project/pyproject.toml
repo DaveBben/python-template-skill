@@ -176,8 +176,8 @@ modules = [
 ]
 
 [tool.mutmut]
-# `./check --full` mutates the modules changed since main; `./check --scheduled`
-# mutates all of src/. Inspect survivors with `uv run mutmut results`.
+# `./check --full` mutates the modules changed since main, or all of src/ when on
+# main; `./check --scheduled` always mutates all of src/. Inspect survivors with `uv run mutmut results`.
 source_paths = ["src/"]
 # mutmut runs the tests inside mutants/, a copy holding only src/ and tests/.
 # A test that reads any other file, such as a config file in the repository

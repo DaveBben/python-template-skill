@@ -12,6 +12,9 @@ failure: reproduce it locally with
 
     HYPOTHESIS_PROFILE=ci uv run pytest path/to/test.py
 
+Every test starts with the machine's environment hidden, except the names in
+KEPT_ENV: a developer's LOG_LEVEL, proxy or API key must not change a result.
+
 Two checks on every test. A passing test that takes over a second fails, unless
 it is marked slow: a slow suite is run less often, and nearly always the test is
 sitting out a real timeout it could have been handed a short one for. And an
@@ -21,6 +24,7 @@ anyio test that leaves a task running when it ends fails.
 import asyncio
 import logging
 import os
+import re
 from collections.abc import AsyncIterator, Generator, Iterator
 
 import pytest
@@ -42,6 +46,22 @@ settings.register_profile(
 settings.load_profile(os.getenv("HYPOTHESIS_PROFILE", "dev"))
 
 SLOW_TEST_S = 1.0
+
+# What the shell, Python and the test tools need, mutmut's MUTANT_UNDER_TEST
+# included. Set anything the code reads with monkeypatch.setenv in the test. Add a
+# name here only for a service CI hands to the tests, such as a database URL.
+KEPT_ENV = re.compile(
+    r"PATH|HOME|USER|SHELL|TMPDIR|TEMP|TMP|SYSTEMROOT|TZ|LANG|LC_\w+|CI|VIRTUAL_ENV"
+    r"|MUTANT_UNDER_TEST|TEST_BUDGET"
+    r"|(PYTHON|PYTEST|HYPOTHESIS|COV|UV|PLAYWRIGHT|DOCKER)\w*"
+)
+
+
+@pytest.fixture(autouse=True)
+def _hide_machine_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if not KEPT_ENV.fullmatch(name):
+            monkeypatch.delenv(name)
 
 
 @pytest.hookimpl(wrapper=True)
