@@ -1,14 +1,14 @@
 ---
 name: python-template
-description: "Use first, before creating any file, whenever a new Python project is to be started that will be kept, not thrown away: an app, a CLI, a service or a library, such as 'start a new Python project for X', 'scaffold a Python CLI', 'set up a repo for my Python tool', 'create a package called acme_tools' or 'new uv project for the scraper'. Not for a one-off script, a spike or a notebook. Copies a uv src-layout template with its checks, Claude Code hooks, pre-commit and CI, renames it to the project and fills in the project's own text with the person."
+description: "Use first, before creating any file, whenever a new Python project is to be started that will be kept, not thrown away: an app, a CLI, a service or a library, such as 'start a new Python project for X', 'scaffold a Python CLI', 'set up a repo for my Python tool', 'create a package called acme_tools' or 'new uv project for the scraper'. Not for a one-off script, a spike or a notebook. Creates the project from a uv src-layout template with its checks, agent hooks, pre-commit and CI already wired."
 license: MIT
 compatibility: Requires uv 0.9.17 or later and git 2.28 or later.
 metadata:
-  version: "3.4.0"
+  version: "3.4.1"
 ---
 # Python template
 
-`assets/project/` is a src-layout package named `example_project` with every gate already wired: ruff, mypy, import-linter, semgrep rules, vulture, deptry, zizmor, pytest with a coverage floor, pip-audit, gitleaks and mutmut, all behind `./check`, plus cross-harness PR hooks (`.claude/settings.json`, `.agents/hooks.json`, `.codex/hooks.json`), a branch-only `pre-push` second-model review hook, pre-commit, and a CI workflow. Never scaffold a project by hand when this applies. For auditing, retrofitting, or compounding guardrails in an existing Python repository, use `python-harness`.
+`assets/project/` is a working src-layout package named `example_project`. Every check is already wired behind `./check`, along with agent hooks, a second-model review before a push or pull request, pre-commit, and CI. Never scaffold a project by hand when this applies. For an existing Python repository, use `python-harness`.
 
 ## Ask once
 
@@ -26,7 +26,7 @@ Ask in one message, with your suggestion for each, inferred from what the person
 uv run <this skill>/scripts/new_project.py <directory> <import_name> "<what it does>" "<copyright holder>"
 ```
 
-It builds the project in a temporary directory and moves it into place only once it is complete: it renames the package, the test file and all 3 spellings of the name, writes the sentence into `pyproject.toml`, the package docstring and `README.md`, and the holder and year into `LICENSE`, and runs `git init -b main`. It refuses a name that would break the project, such as one that shadows a standard-library module, and a directory that is not empty, and fails when any old name is left. Run it with `uv run`, which supplies the Python 3.12 it needs. Then, in the new directory:
+The script renames the package, fills in the sentence, the holder and the year, and runs `git init -b main`. It refuses a directory that is not empty and a name that would break the project, such as one that shadows a standard-library module. Run it with `uv run`, which supplies the Python 3.12 it needs. Then, in the new directory:
 
 ```bash
 uv lock && uv sync
@@ -44,4 +44,7 @@ uv run pre-commit install
 
 ## Done
 
-Done is `./check` passing in the new directory. Report that with its result, and what you did not run, such as `./check --full`, which needs gitleaks on the `PATH`. If this session began before the project existed, its Claude Code hooks are not loaded: ask the person to restart Claude Code in the new directory before any feature work, because until then nothing runs `./check` at turn end or reviews a pull request. Then offer a first commit that names each top-level path, since a blanket `git add .` is blocked, and creating a GitHub repository, which the person must confirm because it publishes the code.
+* **Done is `./check` passing in the new directory.** Report its result and what you did not run, such as `./check --full`, which needs gitleaks on the `PATH`.
+* **Ask the person to restart Claude Code in the new directory** before any feature work, if this session began before the project existed. Its hooks are not loaded until then, so nothing runs `./check` at turn end or reviews a pull request.
+* **Offer a first commit** that names each top-level path, since a blanket `git add .` is blocked.
+* **Offer to create a GitHub repository.** The person must confirm, because it publishes the code.
