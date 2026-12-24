@@ -1,9 +1,29 @@
 # python-template
 
-Skills that make a coding agent's Python pass real checks, from the first shell command to the pull request. They work in Claude Code, Codex, Antigravity, OpenCode and Pi. There are two:
+Skills that make a coding agent's Python pass real checks, from the first shell command to the pull request. They work in Claude Code, Codex, Antigravity, OpenCode and Pi.
+
+There are two:
 
 - `python-template` starts a new project with every check below already wired up.
 - `python-harness` audits an existing repo, adds the checks it's missing, and turns recurring bugs into permanent checks.
+
+## Compatible agents
+
+Every check below runs in all five. What differs is the setup and a few details:
+
+| Agent | Setup in a new project | Differences |
+|---|---|---|
+| Claude Code | None | None |
+| Codex | Trust the project, then approve the hooks in `/hooks` | It can't ask you to approve a pull request, so it only tells you |
+| Antigravity | Trust the workspace | None |
+| OpenCode 1.18.29 or later, or 2.x | None | It can't ask you to approve a pull request, so it only tells you. `opencode run` exits before the turn-end check |
+| Pi | Run `/trust` | None |
+
+Only Claude Code checks a subagent as soon as it finishes. The others wait for the main turn to end.
+
+The Codex and Antigravity hooks are tested against the messages those tools send, but not yet in a live session.
+
+With any other agent, or none, you still get the git hooks and CI. The git hooks need `uv run pre-commit install` once in each clone.
 
 ## When the checks run
 
@@ -20,21 +40,9 @@ This is what a new project gets:
 
 A push is also blocked while `src/`, `tests/`, `pyproject.toml` or `uv.lock` has uncommitted changes, because `./check` would be testing files that aren't in the push.
 
-At stage 6 you're also asked to approve if the diff is over 400 lines, switches a check off, or changes the checks themselves. Codex and OpenCode can't ask from a hook, so there you're just told.
+At stage 6 you're also asked to approve if the diff is over 400 lines, switches a check off, or changes the checks themselves.
 
 `guard.py` catches slips, not an agent that's trying to get around it. The git hooks and CI are the real barrier.
-
-## Which agents it works in
-
-Stages 4 and 5 are git hooks, so they run for everyone once `uv run pre-commit install` has run in the clone. The other stages need this:
-
-| Agent | What you do | Differences |
-|---|---|---|
-| Claude Code | Nothing | |
-| Codex | Trust the project, then approve the hooks in `/hooks` | Subagents are checked when the main turn ends |
-| Antigravity | Trust the workspace | Subagents are checked when the main turn ends |
-| OpenCode 1.18.29 or later | Nothing | Subagents are checked when the main turn ends. `opencode run` exits before the turn-end check |
-| Pi | Run `/trust` | Pi has no subagents |
 
 If you merge straight to main without a pull request, the push to main runs `./check --full`, but not the `agy` review.
 
@@ -95,7 +103,7 @@ claude plugin install python-template@python-template
 
 Then start a new session, or run `/reload-plugins` in an open one.
 
-Any other agent:
+Codex, Antigravity, OpenCode and Pi:
 
 ```bash
 npx skills add DaveBben/python-template-skill -g --skill '*'
