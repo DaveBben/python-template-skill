@@ -2,11 +2,45 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|shell|shell_command|run_command",
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./.claude/hooks/gate.py pr"
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.claude/hooks/guard.py\"",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|mcp__.*(pull|merge)_request.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.claude/hooks/gate.py\" pr",
+            "timeout": 3600
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(git rev-parse --show-toplevel)/.claude/hooks/post-edit.sh\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$(git rev-parse --show-toplevel)/.claude/hooks/gate.py\" stop",
+            "timeout": 600
           }
         ]
       }

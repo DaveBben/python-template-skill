@@ -13,9 +13,9 @@ rules:
           metavariable: $TEST
           regex: ^test
       # A test body with any of these checks something: assert, pytest.raises
-      # or pytest.fail, self.assertEqual and mock.assert_called_with, or a
+      # or its kin, Playwright's expect(...).to_*, self.assertEqual and mock.assert_called_with, or a
       # helper named assert_* or _assert_*.
-      - pattern-not-regex: (?m)^\s+assert\b|\bpytest\.(?:raises|fail)\b|\.assert\w*\(|(?<!\w)_?assert_\w*\(
+      - pattern-not-regex: (?m)^\s+assert\b|\bpytest\.(?:raises|fail|warns|deprecated_call)\b|\bexpect\([\s\S]*?\)\.(?:not_)?to_\w+\(|\.assert\w*\(|(?<!\w)_?assert_\w*\(
     message: >-
       This test asserts nothing, so it passes whatever the code does. Assert
       what a caller sees, in real values, or check the error with

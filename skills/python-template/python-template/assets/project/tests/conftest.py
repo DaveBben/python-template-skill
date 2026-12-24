@@ -16,7 +16,7 @@ Every test starts with the machine's environment hidden, except the names in
 KEPT_ENV: a developer's LOG_LEVEL, proxy or API key must not change a result.
 
 Two checks on every test. A passing test that takes over a second fails, unless
-it is marked slow: a slow suite is run less often, and nearly always the test is
+it is marked slow or integration: a slow suite is run less often, and nearly always the test is
 sitting out a real timeout it could have been handed a short one for. And an
 anyio test that leaves a task running when it ends fails.
 """
@@ -52,7 +52,10 @@ SLOW_TEST_S = 1.0
 # name here only for a service CI hands to the tests, such as a database URL.
 KEPT_ENV = re.compile(
     r"PATH|HOME|USER|SHELL|TMPDIR|TEMP|TMP|SYSTEMROOT|TZ|LANG|LC_\w+|CI|VIRTUAL_ENV"
-    r"|MUTANT_UNDER_TEST|TEST_BUDGET"
+    r"|MUTANT_UNDER_TEST"
+    # Displays, certificates, native libraries, GPUs and model caches.
+    r"|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_\w+|SSL_CERT_\w+|REQUESTS_CA_BUNDLE"
+    r"|LD_LIBRARY_PATH|CUDA_\w+|OMP_NUM_THREADS|HF_HOME|TORCH_HOME|MPLBACKEND"
     r"|(PYTHON|PYTEST|HYPOTHESIS|COV|UV|PLAYWRIGHT|DOCKER)\w*"
 )
 
@@ -68,15 +71,15 @@ def _hide_machine_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
-    """Fail a passing test that took over SLOW_TEST_S, unless it is marked slow."""
+    """Fail a passing test that took over SLOW_TEST_S, unless it is marked slow or integration."""
     report = yield
-    # Not timed: Hypothesis tests, whose time is the example count; mutmut's
-    # runs, which are slower by design; and ./check --full's runs under load.
+    # Not timed: Hypothesis tests, whose time is the example count, and mutmut's
+    # runs, which are slower by design.
     untimed = (
         item.get_closest_marker("slow")
+        or item.get_closest_marker("integration")
         or item.get_closest_marker("hypothesis")
         or "MUTANT_UNDER_TEST" in os.environ
-        or os.getenv("TEST_BUDGET") == "off"
     )
     if (
         call.when == "call"
@@ -88,7 +91,9 @@ def pytest_runtest_makereport(
         report.longrepr = (
             f"passed, but took {call.duration:.1f} s; the budget is {SLOW_TEST_S:.0f} s. "
             "Pass the code a shorter timeout or a clock the test controls. Mark it "
-            "@pytest.mark.slow only when the wait itself is what is tested."
+            "@pytest.mark.slow only when the wait itself is what is tested, and "
+            "@pytest.mark.integration when it drives a browser, a database or "
+            "another process."
         )
     return report
 

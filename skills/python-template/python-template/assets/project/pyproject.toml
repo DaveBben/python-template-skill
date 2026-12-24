@@ -196,13 +196,17 @@ min_confidence = 60
 testpaths = ["tests"]
 pythonpath = ["src"]
 # pytest-socket: a test that opens a network socket fails, except to localhost.
-addopts = "-ra -q --strict-markers --strict-config --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,::1"
+addopts = "-ra -q --strict-markers --strict-config --disable-socket --allow-unix-socket --allow-hosts=127.0.0.1,::1 -m 'not manual'"
 timeout = 60
 filterwarnings = ["error"]
 xfail_strict = true
 # slow: a test that needs over a second of real time; see tests/conftest.py.
+# integration: a test that drives a browser, a database or another process; it
+# may take over a second. manual: a test that needs a device, a credential or the
+# network. No hook and no CI job runs one: `./check --<name>` does, with
+# `pytest -m manual tests/<name>`.
 # Hypothesis marks its own tests: select them with `-m hypothesis`.
-markers = ["slow", "integration"]
+markers = ["slow", "integration", "manual"]
 
 [tool.coverage.run]
 source = ["src"]
@@ -210,6 +214,8 @@ branch = true
 
 [tool.coverage.report]
 show_missing = true
+# Without it the total is rounded first, and 89.5 passes a floor of 90.
+precision = 2
 # One point under today's coverage. Raise it as coverage rises; never lower it.
 fail_under = 90
 exclude_lines = [

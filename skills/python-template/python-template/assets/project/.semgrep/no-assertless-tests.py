@@ -50,6 +50,22 @@ def test_uses_an_asserting_helper() -> None:
 
 
 # ok: no-assertless-tests
+def test_warns() -> None:
+    with pytest.warns(DeprecationWarning):
+        total([1])
+
+
+# ok: no-assertless-tests
+def test_playwright(page) -> None:
+    expect(page.get_by_role("heading", name="Total")).to_be_visible()
+
+
+# ruleid: no-assertless-tests
+def test_expects_nothing(page) -> None:
+    expect(page.get_by_role("heading"))
+
+
+# ok: no-assertless-tests
 def test_mock_assertion() -> None:
     m = mock.Mock()
     m(1)

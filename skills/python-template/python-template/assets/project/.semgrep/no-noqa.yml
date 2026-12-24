@@ -14,9 +14,10 @@ rules:
       exclude:
         - "vulture_whitelist.py"
         - ".semgrep/**"
-    pattern-regex: '(^|\s{2,})#\s*noqa\b'
+    pattern-regex: '(^|\s{2,})#\s*((ruff|flake8):\s*)?noqa\b'
     message: >-
       Do not silence ruff with a noqa comment. Fix the cause of the finding.
       When the user agrees to silence a ruff rule over a block, wrap the block
       in "# ruff: disable[CODE]" and "# ruff: enable[CODE]", never a "# noqa"
-      on each line. A noqa hides the next real fault on that line too.
+      on each line, and never a "# ruff: noqa" over the file. A noqa hides the next
+      real fault there too.

@@ -31,10 +31,10 @@ Semgrep scans only files git tracks: `git add` a new file before you rely on a c
 | `raise-project-error` | Raising a builtin exception from `src/` |
 | `no-logging-reconfiguration` | `basicConfig` or `addHandler` outside `logger.py` |
 | `logger-name-from-dunder-name` | `logging.getLogger("literal")` |
-| `no-noqa` | A `# noqa` comment; fix the cause, or `# ruff: disable[CODE]` over a block when the user agrees |
-| `no-type-ignore` | A `# type: ignore` comment; fix the type, narrow it, or cast with a reason |
+| `no-noqa` | A `# noqa` or `# ruff: noqa` comment; fix the cause, or `# ruff: disable[CODE]` over a block when the user agrees |
+| `no-type-ignore` | A `# type: ignore` or `# mypy: ignore-errors` comment; fix the type, narrow it, or cast with a reason |
 | `no-skipped-tests` | `@pytest.mark.skip` or `pytest.skip()`; `skipif` with a reason stays allowed |
-| `no-assertless-tests` | A `test_*` function with no `assert`, `pytest.raises`, `.assert*()` call or `assert_*` helper |
+| `no-assertless-tests` | A `test_*` function with no `assert`, `pytest.raises`, Playwright `expect(...).to_*()`, `.assert*()` call or `assert_*` helper |
 | `no-wall-clock-upper-bound` | A test asserting an upper bound on real elapsed time; a lower bound stays allowed |
 | `no-suppress-in-tests` | `contextlib.suppress` inside a test or a fixture |
 | `no-assert-in-fake` | An `assert` inside a test helper class whose name does not start with `Test` |

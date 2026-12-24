@@ -22,4 +22,6 @@ rules:
       to src/example_project/exceptions.py and raise that. A caller catching
       ExampleProjectError must be able to catch every failure this package
       produces; a bare builtin escapes that net and is indistinguishable from a
-      bug in the stdlib call one frame down.
+      bug in the stdlib call one frame down. Where a protocol needs the builtin,
+      such as ValueError in a validator or KeyError in __getitem__, subclass both:
+      class BadPort(ExampleProjectError, ValueError).

@@ -24,17 +24,22 @@ uv run example-project
 
 ```bash
 ./check         # format, lint, types, import contracts, semgrep, dead code, deptry, zizmor, tests with the coverage floor
-./check --full  # ./check, then pip-audit (reported, not gated), gitleaks over the branch, the changed test files 20 times under CPU load, and mutmut over the modules changed since main, or all of src/ when on main (survivors listed, not gated)
+./check --full  # ./check, then pip-audit (reported, not gated), gitleaks over the branch, the changed test files 3 more times to catch flaky ones, and mutmut over the modules changed since main, or all of src/ when on main (survivors listed, not gated)
 ./check --scheduled  # mutmut over all of src/, for CI's schedule; fails only when mutmut cannot run
 ```
 
-They also run on their own:
+They also run on their own, in Claude Code, Codex, Antigravity, OpenCode (1.18.29 or later) and Pi.
+Codex runs them once you approve them in `/hooks`, and Pi once you run `/trust`.
 
-* **Claude Code turn end:** `.claude/hooks/gate.py` runs `./check` when the tree changed.
-* **When a subagent finishes:** the same, in each repository holding a file the subagent edited, so a subagent working in its own worktree is checked there.
-* **Before a pull or merge request opens:** `.claude/hooks/gate.py pr` runs `./check --full`, comparing with the branch the request merges into, and is wired for Claude Code (`.claude/settings.json`), Antigravity (`.agents/hooks.json`), and Codex (`.codex/hooks.json`).
+* **Before a shell command:** `.claude/hooks/guard.py` refuses `pip install`, a blanket `git add`, skipped git hooks, and a package that is unknown or brand new on PyPI.
+* **After an edit:** `.claude/hooks/post-edit.sh` runs ruff on the file, or checks `pyproject.toml` against `uv.lock`.
+* **When a turn ends, or a Claude Code subagent that edited files:** `.claude/hooks/gate.py` runs `./check` when the tree changed.
+* **Before a pull or merge request opens:** `gate.py pr` runs `./check --full`, comparing with the branch the request merges into.
   By hand, for a branch that merges into a branch other than main: `CHECK_BASE=feature/x ./check --full`.
 * **A second model's review, when `agy` is installed:** runs on a feature branch's first `git push` (`gate.py review`, a `pre-push` hook that skips `main`/`master`), and again after `./check --full` passes before a PR/MR opens (`gate.py pr`), unless the branch has no new commits since the last review. That is at most two reviews per branch. Findings block once so you or the agent can check and fix what holds.
-  This sends the diff, and any file `agy` reads, to that tool's service. To skip it, set `GATE_REVIEW=off` in your shell or under `env` in `.claude/settings.json`.
-* **On commit and push:** pre-commit runs the fast checks, typos, and gitleaks on commit, and mypy, semgrep, pytest, and the branch-only second-model review on push.
-* **In CI:** `.github/workflows/ci.yml` runs the lint and test jobs on each pull request and each push to main.
+  This sends the diff, and any file `agy` reads, to that tool's service. It can read the repository, but not write to it or run commands.
+  To skip it, set `GATE_REVIEW=off` in your shell. `GATE_REVIEW_MODEL` picks another model.
+* **On commit and push, once `uv run pre-commit install` has run in this clone:** pre-commit runs the fast checks, typos, and gitleaks on commit, and `./check` and the branch-only second-model review on push.
+  A push is refused while `src/`, `tests/`, `pyproject.toml` or `uv.lock` has uncommitted changes.
+  A push to main runs `./check --full` instead, over what the remote does not have yet.
+* **In CI:** `.github/workflows/ci.yml` runs the lint and test jobs on each pull request, each push to main and every Monday, when it also runs `./check --scheduled`.

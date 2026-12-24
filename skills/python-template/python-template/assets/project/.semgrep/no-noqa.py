@@ -4,6 +4,10 @@ import os  # noqa: F401
 import sys  # noqa
 # ruleid: no-noqa
 x = 1  #noqa:E501
+# ruleid: no-noqa
+# ruff: noqa: F401
+# ruleid: no-noqa
+# flake8: noqa
 # ok: no-noqa
 # ruff: disable[F401]
 import json

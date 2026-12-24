@@ -1,15 +1,44 @@
 {
-  "python-template-pr-gate": {
+  "checks": {
     "PreToolUse": [
       {
         "matcher": "run_command",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./.claude/hooks/gate.py pr",
+            "command": "python3 ../.claude/hooks/guard.py",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "run_command|call_mcp_tool|mcp_.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ../.claude/hooks/gate.py pr",
             "timeout": 3600
           }
         ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "../.claude/hooks/post-edit.sh",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ../.claude/hooks/gate.py stop",
+        "timeout": 600
       }
     ]
   }

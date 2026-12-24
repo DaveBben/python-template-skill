@@ -1,6 +1,6 @@
 # `uv run pre-commit install` installs both stages below. The fast checks run on
-# each commit; vulture, mypy, semgrep and the tests run on push, so commits stay
-# quick and a commit of interface stubs, unused until implemented, goes through.
+# each commit and ./check runs on push, so commits stay quick and a commit of
+# interface stubs, unused until implemented, goes through.
 # Tools from uv.lock run through `uv run`, so the hooks, the editor and CI use
 # one version of each.
 default_install_hook_types: [pre-commit, pre-push]
@@ -55,32 +55,31 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
-      - id: vulture
-        name: vulture
-        entry: uv run vulture
+      # ./check reads the files on disk, so one left out of the commit would pass
+      # here and be missing for everyone else.
+      - id: committed
+        name: committed
+        entry: >-
+          bash -c 'left=$(git status --porcelain -- src tests pyproject.toml uv.lock);
+          [ -z "$left" ] || { echo "Not committed, so this push is not what ./check tests. Commit these, or git stash -u:";
+          echo "$left"; exit 1; }'
         language: system
-        types: [python]
+        always_run: true
         pass_filenames: false
         stages: [pre-push]
-      - id: mypy
-        name: mypy
-        entry: uv run mypy src tests .claude/hooks/guard.py
+      # always_run: an upgrade that touches only uv.lock, or a new semgrep rule,
+      # can fail the checks too. A push to main gets --full, compared with what
+      # the remote has, because no pull request ran it. pre-commit sets both names.
+      - id: check
+        name: check
+        entry: >-
+          bash -c 'case $PRE_COMMIT_REMOTE_BRANCH in
+          refs/heads/main | refs/heads/master)
+          CHECK_BASE=$PRE_COMMIT_REMOTE_NAME/${PRE_COMMIT_REMOTE_BRANCH#refs/heads/} exec ./check --full ;;
+          *) exec ./check ;;
+          esac'
         language: system
-        types: [python]
-        pass_filenames: false
-        stages: [pre-push]
-      - id: semgrep
-        name: semgrep
-        entry: uv run semgrep --config .semgrep --error --quiet --disable-nosem
-        language: system
-        types: [python]
-        pass_filenames: false
-        stages: [pre-push]
-      - id: pytest
-        name: pytest
-        entry: uv run pytest -x
-        language: system
-        types: [python]
+        always_run: true
         pass_filenames: false
         stages: [pre-push]
       - id: second-model-review

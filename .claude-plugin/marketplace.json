@@ -10,7 +10,7 @@
       "name": "python-template",
       "source": "./plugins/python-template",
       "description": "Python project scaffolding (python-template) and verification harness auditing, hardening, and guardrail compounding (python-harness), with ./check, cross-harness PR hooks, branch-only pre-push second-model review, pre-commit, and CI.",
-      "version": "3.4.1",
+      "version": "3.5.0",
       "license": "MIT",
       "skills": [
         "./skills/python-template",

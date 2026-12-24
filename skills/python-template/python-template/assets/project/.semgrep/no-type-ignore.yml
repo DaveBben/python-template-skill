@@ -14,9 +14,9 @@ rules:
       exclude:
         - "vulture_whitelist.py"
         - ".semgrep/**"
-    pattern-regex: '(^|\s{2,})#\s*type:\s*ignore\b'
+    pattern-regex: '(^|\s{2,})#\s*(type:\s*ignore|mypy:\s*(ignore|disable|allow))'
     message: >-
-      Do not silence mypy with a type: ignore comment. Fix the type: narrow it
+      Do not silence mypy with a type: ignore comment, or a mypy: one over the file. Fix the type: narrow it
       with an isinstance check, or cast() it with a comment saying why the cast
       is sound, or ask the user. A type: ignore hides the next real type fault
       on that line too.

@@ -7,7 +7,7 @@ Name each one here as you add it, with who writes the data it reads.
 ## Commands
 
 Setup: `uv sync && uv run pre-commit install`
-Check: `./check`
+Check: `./check`. Work is done when it passes, whether or not a hook runs it for you.
 Full check: `./check --full`
 Scheduled check: `./check --scheduled`
 One test: `uv run pytest tests/unit/test_logger.py::TestSetupLogging::test_installs_json_formatter_by_default`
@@ -18,6 +18,7 @@ Mutation testing by hand: `./check --scheduled`, then `uv run mutmut results`.
 
 * **Never lower `fail_under` to pass coverage:** it hides the next real fault too.
   Add the test, or ask the user.
+* **Never skip the git hooks** (`--no-verify`, `SKIP=`), and stage files by name, never `git add -A` or `.`.
 
 ## Traps
 
@@ -33,9 +34,12 @@ Mutation testing by hand: `./check --scheduled`, then `uv run mutmut results`.
 * A test that passes but takes over 1 second fails (`tests/conftest.py`).
   Hand the code a short timeout, or a clock the test controls.
   `@pytest.mark.slow` is for a test whose wait is the thing tested.
+  `@pytest.mark.integration` is for one that drives a browser, a database or another process.
+* `@pytest.mark.manual` tests need a device, a credential or the network, and no hook or CI job runs them.
+  Say in your report when you changed what one covers and did not run it.
 * `./check --full` compares with main, and on main it mutates all of `src/`. On a branch that merges into another branch, run `CHECK_BASE=<that branch> ./check --full`.
-* `./check --full` runs each changed test file 20 times under CPU load.
-  A failure there is a test that waits on real time or races the code.
+* `./check --full` runs each changed test file 3 more times, in a new random order.
+  A failure there is a flaky test: fix what it depends on, never retry it.
 * On macOS, a mutant mutmut reports as "segfault" is usually the system proxy lookup crashing after fork(), not the test.
   httpx, requests and urllib make that lookup; set `no_proxy` in the tests (an autouse `monkeypatch.setenv("no_proxy", "*")`) and it is skipped.
 

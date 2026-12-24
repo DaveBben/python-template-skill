@@ -57,5 +57,15 @@ docs/
 .DS_Store
 Thumbs.db
 
-# Claude Code config — not needed at runtime
+# Agent hooks, checks and tests: not needed at runtime
 .claude/
+.codex/
+.agents/
+.opencode/
+.pi/
+.semgrep/
+.semgrepignore
+.pre-commit-config.yaml
+check
+vulture_whitelist.py
+tests/

@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""PreToolUse hook on Bash: refuses commands an agent must never run here.
+"""Before a shell command: refuses the ones an agent must never run here.
 
 Usage: guard.py (reads the hook's JSON on stdin) | guard.py --self-test
+
+Wired for Claude Code, Codex, Antigravity, OpenCode and Pi; see tool_call().
 
 Refused:
   pip install, python -m pip install, uv pip install: they bypass uv.lock.
   git add -A / --all / . / :/ / *: a blanket add sweeps in scratch files and secrets.
   git commit --no-verify / -n, git push --no-verify, SKIP=<hook> before a
-  command, and setting core.hooksPath: each skips the pre-commit hooks.
-  uv add of a package PyPI does not have, or whose first release is under
-  NEW_PACKAGE_DAYS old: a guard against slopsquatting, where an agent installs a
-  hallucinated name that an attacker has registered.
+  command, setting core.hooksPath, and pre-commit uninstall: each skips the
+  pre-commit hooks.
+  uv add, uvx, uv tool install or uv run --with of a package PyPI does not have,
+  or whose first release is under NEW_PACKAGE_DAYS old: a guard against
+  slopsquatting, where an agent installs a hallucinated name that an attacker
+  has registered.
 
-Exit 2 blocks the command and shows Claude the reason on stderr. Unreadable
-input exits 0, and so does a PyPI lookup that fails, so a broken hook or network
-never blocks unrelated work.
+Exit 2 blocks the command and shows the agent the reason on stderr; Antigravity
+wants a JSON answer instead. Unreadable input exits 0, and so does a PyPI lookup
+that fails, so a broken hook or network never blocks unrelated work.
+
+It catches slips, not an agent set on getting around it: a script file, a
+variable or an alias can hide any command. The git hooks and CI are the barrier.
 
 The command is split the way a shell splits it (quotes kept whole; `;`, `&&`,
 `|` and newlines end each simple command; a redirection such as `2>&1` and
@@ -24,13 +31,15 @@ the wrappers that run another command: `env`, `timeout`, `uv run`,
 (`git commit -m "..."`) is not a program, and passes.
 """
 
+import io
 import json
 import re
 import shlex
 import sys
+import tomllib
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
@@ -39,16 +48,23 @@ NEW_PACKAGE_DAYS = 30
 
 PIP = "Do not install with pip: it bypasses uv.lock. Add a dependency with `uv add <pkg>` and build the environment with `uv sync`."
 GIT_ADD = "Do not stage with `git add -A`, `--all`, `.` or `*`: a blanket add sweeps in scratch files and secrets. Name each path: git add path/one path/two"
-NO_VERIFY = "Do not skip the pre-commit hooks (--no-verify, -n, SKIP=, core.hooksPath). Fix what they report, then commit normally."
-MISSING = "`uv add {name}`: PyPI has no package named {name}. Check the name with the user before adding anything; an agent's guessed name is what attackers register."
-TOO_NEW = "`uv add {name}`: {name} was first published {days} days ago. A package that new is a slopsquatting risk; ask the user to confirm it and add it themselves."
+NO_VERIFY = "Do not skip the pre-commit hooks (--no-verify, -n, SKIP=, core.hooksPath, uninstall). Fix what they report, then commit normally."
+MISSING = "{name}: PyPI has no package named {name}. Check the name with the user before adding anything; an agent's guessed name is what attackers register."
+TOO_NEW = "{name} was first published {days} days ago. A package that new is a slopsquatting risk; ask the user to confirm it and add it themselves."
 
-HEREDOC = re.compile(r"""<<-?\s*['"]?(\w+)['"]?[^\n]*\n.*?\n\1\b""", re.DOTALL)
-OPERATOR_CHARS = ";&|()\n"
+# The line that opens a heredoc, its tag, and its body.
+HEREDOC = re.compile(
+    r"""^(?P<line>[^\n]*?)<<-?\s*['"]?(?P<tag>\w+)['"]?(?P<rest>[^\n]*)\n(?P<body>.*?)^\s*(?P=tag)\b""",
+    re.DOTALL | re.MULTILINE,
+)
+OPERATOR_CHARS = ";&|()\n`"
+# What $(...) runs, up to one level of parentheses inside it.
+SUBSTITUTION = re.compile(r"(?<!\\)\$\(((?:[^()]|\([^()]*\))*)\)")
+# Words that open a block in the shell: the command comes after them.
+KEYWORDS = {"if", "then", "elif", "else", "do", "while", "until", "{", "!"}
 # A token of only these, with a < or >, is a redirection such as 2>&1, > f or &> f.
 REDIRECT_CHARS = "<>&"
 PLAIN_WRAPPERS = {
-    "env",
     "nohup",
     "time",
     "exec",
@@ -59,6 +75,8 @@ PLAIN_WRAPPERS = {
 }
 SHELLS = {"bash", "sh", "zsh", "dash"}
 PYTHON = re.compile(r"python[\d.]*")
+# What uvx runs as an interpreter, 3.13t being the free-threaded build.
+INTERPRETER = re.compile(r"(c?python|pypy)[\d.]*t?")
 # uv and uvx options that take a separate value; every other option takes none.
 UV_VALUE_FLAGS = {
     "--env-file", "--with", "--with-editable", "--with-requirements", "--project",
@@ -82,10 +100,24 @@ INDEX_FLAGS = {
     "--find-links",
     "-f",
 }
-# Pathspecs that name the whole tree: `.`, `./`, `:/`, `*`.
-WHOLE_TREE = {".", ":", "*", ":/*"}
+# Pathspecs that name the whole tree: `.`, `./`, `././`, `:/`, `*`.
+WHOLE_TREE = re.compile(r"(\./)*(\.|\*)?/?|:/?\*?")
+# git's own options that take a separate value.
+GIT_VALUE_FLAGS = {
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--config-env",
+}
+ENV_VALUE_FLAGS = {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}
+TIMEOUT_VALUE_FLAGS = {"-k", "--kill-after", "-s", "--signal"}
 # git commit short options that take a value; letters after one are its value.
 COMMIT_VALUE_LETTERS = re.compile(r"[mFCct]")
+PATCHED = re.compile(
+    r"^\*\*\* (?:(?:Add|Update) File|Move to): (.+?)\s*$", re.MULTILINE
+)
 REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 # Returns the package's first upload time, None when PyPI has no such package,
@@ -110,10 +142,29 @@ def pypi_first_upload(name: str) -> datetime | None:
     return min(datetime.fromisoformat(u) for u in uploads)
 
 
+class _Source:
+    """Shell text for shlex, which skips a comment by reading its whole line.
+
+    The newline stays unread: it ends the command in front of the comment.
+    """
+
+    def __init__(self, text: str) -> None:
+        self.text = io.StringIO(text)
+        self.read = self.text.read
+        self.close = self.text.close
+
+    def readline(self) -> str:
+        line = self.text.readline()
+        if line.endswith("\n"):
+            self.text.seek(self.text.tell() - 1)
+        return line
+
+
 def simple_commands(command: str) -> Iterator[list[str]]:
     """Each simple command in `command` as its words, quotes removed."""
     lexer = shlex.shlex(
-        HEREDOC.sub("", command),
+        # A backslash at a line's end carries the command on to the next line.
+        _Source(HEREDOC.sub(r"\g<line>\g<rest>", command).replace("\\\n", " ")),
         posix=True,
         punctuation_chars=OPERATOR_CHARS + "<>",
     )
@@ -155,17 +206,35 @@ def after_options(
     return words[i:]
 
 
+def uv_options(args: list[str]) -> list[str]:
+    """uv's own options: what comes before the command it runs."""
+    return args[: len(args) - len(after_options(args, UV_VALUE_FLAGS))]
+
+
+def names_source(options: list[str]) -> bool:
+    """Whether --from names the package, so the tool's own name is not one."""
+    return any(a.split("=")[0] == "--from" for a in options)
+
+
 class Guard:
-    def __init__(self, lookup: Lookup, now: datetime) -> None:
+    def __init__(
+        self, lookup: Lookup, now: datetime, *, private_index: bool = False
+    ) -> None:
         self.lookup = lookup
         self.now = now
+        # The project names its own index: PyPI cannot vouch for a name either way.
+        self.private_index = private_index
         self.handlers: dict[str, Callable[[list[str]], str | None]] = {
             **dict.fromkeys(PLAIN_WRAPPERS, self.reason_for),
             **dict.fromkeys(SHELLS, self.shell_reason),
-            "timeout": lambda args: self.reason_for(after_options(args)[1:]),
-            "uvx": lambda args: self.run_args(
-                after_options(args, UV_VALUE_FLAGS), UV_VALUE_FLAGS
+            "env": lambda args: self.reason_for(
+                env_command(args),
             ),
+            "timeout": lambda args: self.reason_for(
+                after_options(args, TIMEOUT_VALUE_FLAGS)[1:]
+            ),
+            "uvx": self.uvx_reason,
+            "pre-commit": lambda args: NO_VERIFY if args[:1] == ["uninstall"] else None,
             "uv": self.uv_reason,
             "git": git_reason,
             "eval": lambda args: self.check(" ".join(args)),
@@ -176,13 +245,33 @@ class Guard:
 
     def check(self, command: str) -> str | None:
         """Why `command` is refused, or None."""
+        for found in HEREDOC.finditer(command):
+            # `bash <<EOF` runs the body; `cat <<EOF` only prints it.
+            if any(feeds_shell(w) for w in simple_commands(found["line"])):
+                reason = self.check(found["body"])
+                if reason:
+                    return reason
+        before: list[str] = []
         for words in simple_commands(command):
             reason = self.reason_for(words)
+            if not reason and before[:1] in (["echo"], ["printf"]):
+                # `echo 'pip install x' | sh` runs what it prints.
+                reason = (
+                    self.check(" ".join(before[1:])) if feeds_shell(words) else None
+                )
+            if reason:
+                return reason
+            before = words
+        # shlex keeps "$(...)" inside quotes as one word, and the shell runs it.
+        for run in SUBSTITUTION.findall(HEREDOC.sub(r"\g<line>\g<rest>", command)):
+            reason = self.check(run)
             if reason:
                 return reason
         return None
 
     def reason_for(self, words: list[str]) -> str | None:
+        while words and words[0] in KEYWORDS:
+            words = words[1:]
         if skip_reason(words):
             return NO_VERIFY
         words = after_options(words)
@@ -208,13 +297,13 @@ class Guard:
         i = 0
         while i < len(args) and args[i].startswith("-"):
             arg = args[i]
-            module = None
+            module, rest = None, args[i + 1 :]
             if arg in ("-m", "--module"):
-                module = args[i + 1] if i + 1 < len(args) else ""
+                module, rest = (rest[0] if rest else ""), rest[1:]
             elif arg.startswith("-m") and not arg.startswith("--"):
                 module = arg[2:]
             if module is not None:
-                return PIP if module == "pip" and "install" in args[i + 2 :] else None
+                return self.reason_for([module, *rest])
             if arg == "-c":
                 return None
             i += 2 if arg in value_flags else 1
@@ -225,16 +314,45 @@ class Guard:
         if rest[:2] == ["pip", "install"]:
             return PIP
         if rest[:2] == ["tool", "run"]:
-            return self.run_args(rest[2:], UV_VALUE_FLAGS)
+            return self.uvx_reason(rest[2:])
+        if rest[:2] == ["tool", "install"]:
+            given = rest[2:]
+            reason = self.with_reason(given)
+            return reason if names_source(given) else reason or self.add_reason(given)
         if rest[:1] == ["run"]:
-            return self.run_args(rest[1:], UV_VALUE_FLAGS)
+            return self.with_reason(uv_options(rest[1:])) or self.run_args(
+                rest[1:], UV_VALUE_FLAGS
+            )
         if rest[:1] == ["add"]:
             return self.add_reason(rest[1:])
         return None
 
+    def with_reason(self, options: list[str]) -> str | None:
+        """Why a package uv's `options` name with --with or --from is refused, or None."""
+        names: list[str] = []
+        for arg, following in zip(options, [*options, ""][1:], strict=True):
+            flag, _, value = arg.partition("=")
+            if flag in ("--with", "--from"):
+                names += (value or following).split(",")
+        index = [a for a in options if a.split("=")[0] in INDEX_FLAGS]
+        return self.add_reason([*index, *names])
+
+    def uvx_reason(self, args: list[str]) -> str | None:
+        """`uvx tool` installs and runs the package named tool, or --from's."""
+        options = uv_options(args)
+        tool = args[len(options) :]
+        reason = self.with_reason(options) or self.run_args(args, UV_VALUE_FLAGS)
+        if reason or not tool or names_source(options):
+            return reason
+        if INTERPRETER.fullmatch(
+            tool[0].split("@")[0]
+        ):  # the interpreter, not a package
+            return self.run_args(tool[1:], set())
+        return self.add_reason([*options, tool[0]])
+
     def add_reason(self, args: list[str]) -> str | None:
         """Why `uv add args` is refused: a requirement PyPI lacks or got recently."""
-        if any(a.split("=")[0] in INDEX_FLAGS for a in args):
+        if self.private_index or any(a.split("=")[0] in INDEX_FLAGS for a in args):
             return None  # another index: PyPI cannot vouch for it either way
         names = []
         i = 0
@@ -283,45 +401,113 @@ def _guard_xargs_find(guard: "Guard", program: str, args: list[str]) -> str | No
     return None
 
 
+def env_command(args: list[str]) -> list[str]:
+    """What `env` runs: its options dropped, its NAME=value words kept."""
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in ENV_VALUE_FLAGS else 1
+    return args[i:]
+
+
+def feeds_shell(words: list[str]) -> bool:
+    """Whether this command is a shell that reads its commands from stdin."""
+    words = after_options(words)
+    return (
+        bool(words) and Path(words[0]).name in SHELLS and not after_options(words[1:])
+    )
+
+
 def skip_reason(words: list[str]) -> str | None:
     """`SKIP=hook` in a command's leading assignments, or in `export`, skips that pre-commit hook."""
     for word in words:
-        if word.startswith("SKIP="):
+        if word.startswith("SKIP=") or word.lower().endswith("=core.hookspath"):
             return NO_VERIFY
         if not re.fullmatch(r"\w+=.*|-\w*", word):
             return None
     return None
 
 
+def long_option(arg: str, option: str) -> bool:
+    """Whether git reads arg as option: it accepts any unambiguous prefix."""
+    return len(arg) > len("--no-") and option.startswith(arg)
+
+
 def git_reason(args: list[str]) -> str | None:
     i = 0
     while i < len(args) and args[i].startswith("-"):
-        if (
-            args[i] == "-c"
-            and i + 1 < len(args)
-            and args[i + 1].lower().startswith("core.hookspath")
-        ):
+        step = 2 if args[i] in GIT_VALUE_FLAGS else 1
+        # -c name=value, -cname=value and --config-env=name=VAR
+        setting = "".join(args[i : i + step]).lower()
+        if re.match(r"(-c|--config-env=?)core\.hookspath", setting):
             return NO_VERIFY
-        i += 2 if args[i] in ("-C", "-c") else 1
+        i += step
     sub, rest = args[i : i + 1], args[i + 1 :]
-    if sub == ["add"] and any(
-        a == "--all"
-        or re.fullmatch(r"-[a-zA-Z]*A[a-zA-Z]*", a)
-        or a.rstrip("/") in WHOLE_TREE
-        for a in rest
-    ):
+    if sub in (["add"], ["stage"]) and any(blanket(a) for a in rest):
         return GIT_ADD
-    if sub in (["commit"], ["push"]) and "--no-verify" in rest:
-        return NO_VERIFY
-    # -n is --no-verify for commit only (for push it is --dry-run); in -mfoo, foo is the message.
-    if sub == ["commit"] and any(
-        re.fullmatch(r"-[a-zA-Z]+", a) and "n" in COMMIT_VALUE_LETTERS.split(a[1:])[0]
-        for a in rest
-    ):
-        return NO_VERIFY
-    if sub == ["config"] and any(a.lower() == "core.hookspath" for a in rest):
-        return NO_VERIFY
-    return None
+    skips = (
+        (
+            sub in (["commit"], ["push"], ["merge"])
+            and any(long_option(a, "--no-verify") for a in rest)
+        )
+        # -n is --no-verify for commit only (for push it is --dry-run); in -mfoo, foo is the message.
+        or (
+            sub == ["commit"]
+            and any(
+                re.fullmatch(r"-[a-zA-Z]+", a)
+                and "n" in COMMIT_VALUE_LETTERS.split(a[1:])[0]
+                for a in rest
+            )
+        )
+        or (sub == ["config"] and any(a.lower() == "core.hookspath" for a in rest))
+    )
+    return NO_VERIFY if skips else None
+
+
+def blanket(arg: str) -> bool:
+    """Whether this argument of `git add` stages the whole tree."""
+    return bool(
+        arg in ("--all", "--no-ignore-removal")
+        or re.fullmatch(r"-[a-zA-Z]*A[a-zA-Z]*", arg)
+        or (arg and WHOLE_TREE.fullmatch(arg))
+    )
+
+
+def has_private_index(cwd: str) -> bool:
+    """Whether the project cwd is in names an index of its own under [tool.uv]."""
+    for folder in (Path(cwd), *Path(cwd).parents):
+        try:
+            uv = tomllib.loads((folder / "pyproject.toml").read_text())["tool"]["uv"]
+        except (OSError, ValueError, KeyError):
+            continue
+        return any(k in uv for k in ("index", "index-url", "extra-index-url"))
+    return False
+
+
+def tool_call(
+    hook: Mapping[str, object],
+) -> tuple[str, str, str, dict[str, object], str]:
+    """(harness, cwd, tool, its input, its shell command) from any harness's hook JSON.
+
+    Claude Code and Codex send tool_name and tool_input, and only Codex sends
+    turn_id. Antigravity sends conversationId, and toolCall for a tool. The
+    OpenCode and Pi adapters (adapter.mjs) send Claude Code's shape.
+    """
+    if "conversationId" in hook or "toolCall" in hook:
+        call = hook.get("toolCall")
+        call = call if isinstance(call, dict) else {}
+        harness, tool, given = "antigravity", call.get("name"), call.get("args")
+    else:
+        harness = "codex" if "turn_id" in hook else "claude"
+        tool, given = hook.get("tool_name"), hook.get("tool_input")
+    tool_input: dict[str, object] = given if isinstance(given, dict) else {}
+    command = next(
+        (tool_input[k] for k in ("command", "cmd", "CommandLine") if tool_input.get(k)),
+        "",
+    )
+    if isinstance(command, list):  # an argv, as older Codex versions send
+        command = shlex.join(str(word) for word in command)
+    cwd = str(tool_input.get("Cwd") or hook.get("cwd") or Path.cwd())
+    return harness, cwd, str(tool or ""), tool_input, str(command)
 
 
 def self_test() -> None:
@@ -370,6 +556,35 @@ def self_test() -> None:
         "uv add no-such-pkg 2>&1 | tail -1": MISSING.format(name="no-such-pkg"),
         "git add -A 2>/dev/null": GIT_ADD,
         "diff <(pip install x) y": PIP,
+        "python3 -mpip install x": PIP,
+        "echo `pip install x`": PIP,
+        "bash <<EOF\npip install x\nEOF": PIP,
+        "echo 'pip install x' | sh": PIP,
+        "timeout -k 5 10 pip install x": PIP,
+        "if true; then pip install x; fi": PIP,
+        "for i in 1; do git add -A; done": GIT_ADD,
+        "{ git add -A; }": GIT_ADD,
+        "git stage -A": GIT_ADD,
+        "git add ././": GIT_ADD,
+        "git add --no-ignore-removal": GIT_ADD,
+        "git commit --no-veri -m x": NO_VERIFY,
+        "git --git-dir .git commit --no-verify -m x": NO_VERIFY,
+        "git -ccore.hooksPath=/dev/null commit -m x": NO_VERIFY,
+        "GIT_CONFIG_KEY_0=core.hooksPath git commit -m x": NO_VERIFY,
+        "env -u X SKIP=check git push": NO_VERIFY,
+        "pre-commit uninstall": NO_VERIFY,
+        "uv run pre-commit uninstall": NO_VERIFY,
+        "uvx no-such-pkg": MISSING.format(name="no-such-pkg"),
+        "uvx --from no-such-pkg tool": MISSING.format(name="no-such-pkg"),
+        "uv tool install no-such-pkg": MISSING.format(name="no-such-pkg"),
+        "uvx python@3.12 -m pip install x": PIP,
+        "uv tool install tool --from no-such-pkg": MISSING.format(name="no-such-pkg"),
+        "ls # note\npip install x": PIP,
+        "git add \\\n  -A": GIT_ADD,
+        'X="$(pip install x)"': PIP,
+        'echo "$(cd a && (git add -A))"': GIT_ADD,
+        "uv run --with no-such-pkg x": MISSING.format(name="no-such-pkg"),
+        "uv run --with=requests,no-such-pkg x": MISSING.format(name="no-such-pkg"),
     }
     for command, reason in refused.items():
         assert check(command) == reason, command
@@ -396,10 +611,50 @@ def self_test() -> None:
         "cat <<EOF\npip install x\nEOF",
         "find . -name '*.py' -exec ruff check {} +",
         "git ls-files | xargs wc -l",
+        "git add .github/workflows/ci.yml ./src .gitignore",
+        "git commit --no-edit -m x",
+        "git log --no-merges",
+        "uvx requests",
+        "uvx python3.12 --version",
+        "uvx python@3.12",
+        "uvx python3.13t",
+        "uvx pypy@3.10",
+        "git add \\\n  src/a.py",
+        "uvx --index https://example.com/simple private-pkg",
+        "uv run --index https://example.com/simple --with private-pkg x",
+        "uv tool install --from git+https://x/y no-such-pkg",
+        "uv tool install no-such-pkg --from git+https://x/y",
+        "git add src/a.py  # stage it\nls .",
+        "uv add requests  # http client\npytest tests",
+        "git commit -m \"$(cat <<'EOF'\nnever pip install\nEOF\n)\"",
+        "uv run --with requests python x.py --with no-such-pkg",
+        "uv run --project sub pytest",
+        "uv run pre-commit install",
+        "env -u X uv sync",
+        "bash scripts/x.sh <<EOF\npip install x\nEOF",
+        "echo 'pip install x' | grep pip",
+        "if true; then uv sync; fi",
     ]
     for command in allowed:
         assert check(command) is None, command
+    private = Guard(lookup, now, private_index=True).check
+    assert private("uv add no-such-pkg") is None, "the project has its own index"
+    argv = {"turn_id": "1", "tool_input": {"command": ["git", "add", "-A"]}}
+    assert tool_call(argv)[::4] == ("codex", "git add -A"), "Codex"
+    call = {"name": "run_command", "args": {"CommandLine": "ls", "Cwd": "/x"}}
+    assert tool_call({"toolCall": call})[:3] == ("antigravity", "/x", "run_command")
+    patch = "*** Begin Patch\n*** Update File: a.py\n@@\n*** Add File: b c.py\n+x\n"
+    assert edited_files({"command": patch}) == ["a.py", "b c.py"], "Codex's patch"
+    assert edited_files({"Path": "/x/a.py"}) == ["/x/a.py"], "Antigravity"
     print("self-test passed")
+
+
+def edited_files(tool_input: Mapping[str, object]) -> list[str]:
+    """The files an edit tool's input names, in any harness's spelling."""
+    named = [tool_input.get(k) for k in ("file_path", "notebook_path", "Path")]
+    # Codex's apply_patch sends the whole patch as its command.
+    named += PATCHED.findall(str(tool_input.get("command") or ""))
+    return [str(path) for path in named if path]
 
 
 def main() -> int:
@@ -407,10 +662,16 @@ def main() -> int:
         self_test()
         return 0
     try:
-        command = json.load(sys.stdin)["tool_input"]["command"]
-    except (ValueError, KeyError, TypeError):
+        harness, cwd, _, _, command = tool_call(json.load(sys.stdin))
+    except (ValueError, AttributeError):
         return 0
-    reason = Guard(pypi_first_upload, datetime.now(UTC)).check(command)
+    guard = Guard(
+        pypi_first_upload, datetime.now(UTC), private_index=has_private_index(cwd)
+    )
+    reason = guard.check(command)
+    if harness == "antigravity":  # a non-zero exit would let the command run
+        print(json.dumps({"decision": "deny", "reason": reason} if reason else {}))
+        return 0
     if reason:
         print(reason, file=sys.stderr)
         return 2

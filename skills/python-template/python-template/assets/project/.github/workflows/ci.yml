@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays: new vulnerabilities, and mutants in all of src/
 
 permissions:
   contents: read
@@ -43,6 +45,7 @@ jobs:
         run: |
           python3 .claude/hooks/guard.py --self-test
           python3 .claude/hooks/gate.py --self-test
+          node .claude/hooks/adapter.mjs --self-test
       - name: Dead code
         run: uv run vulture
       - name: Dependencies declared and used
@@ -50,12 +53,26 @@ jobs:
       # --offline: on Gitea, github.token is a Gitea token, which GitHub rejects.
       - name: Workflow security
         run: uv run zizmor --offline .github
+      # For a commit made without the hooks installed. gitleaks reads only staged
+      # changes, so here it finds nothing; the secrets job reads the commits.
+      - name: Commit hooks
+        run: uv run pre-commit run --all-files --show-diff-on-failure
       # Reported as a warning, never gated: see the pip-audit step in ./check.
       - name: Vulnerability audit
         run: >-
           uv run pip-audit --skip-editable ||
           echo "::warning title=Known vulnerabilities::pip-audit found some (see this step's log).
           Upgrade each where a fix is allowed: uv lock --upgrade-package <name>"
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # A known false positive goes in .gitleaksignore, by its fingerprint.
+      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --no-banner /repo
 
   test:
     runs-on: ubuntu-latest
@@ -82,3 +99,18 @@ jobs:
       - run: uv run pytest --cov
         env:
           HYPOTHESIS_PROFILE: ci
+
+  mutants:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked
+      - run: ./check --scheduled

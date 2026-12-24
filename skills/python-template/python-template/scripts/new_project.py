@@ -11,7 +11,7 @@
 distribution name (my-project) and the base exception prefix (MyProject) come
 from it. The project is built in a temporary directory beside the target and
 moved into place only once it is complete, so a failure leaves nothing behind.
-The target must not exist yet or be an empty directory.
+The target must not exist yet or be an empty directory, outside any repository.
 Run `new_project.py --self-test` to check the script itself.
 """
 
@@ -135,6 +135,20 @@ def create(
         raise FileExistsError(
             f"{target} exists and is not an empty directory; pick a new one"
         )
+    # git, GitHub and the agents read hooks and CI only from a repository's root.
+    near = next(d for d in (target, *target.parents) if d.is_dir())
+    inside = subprocess.run(
+        ["git", "-C", str(near), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if inside.returncode == 0:
+        raise ValueError(
+            f"{target} is inside the repository {inside.stdout.strip()}, where a "
+            "nested project's hooks and CI never run; use the python-harness skill "
+            "to add the checks to that repository, or pick a directory outside it"
+        )
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".new_project-") as tmp:
         built = Path(tmp) / "p"
@@ -190,6 +204,7 @@ def self_test() -> None:
             ((p, "acme_tools", "x", "y"), FileExistsError),
             ((p / "LICENSE", "acme_tools", "x", "y"), FileExistsError),
             ((t / "q", "acme_tools", 'say "hi"', "y"), ValueError),
+            ((p / "sub" / "q", "acme_tools", "x", "y"), ValueError),
         ):
             try:
                 create(*args)

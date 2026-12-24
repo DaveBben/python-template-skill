@@ -14,6 +14,7 @@ Definition of done: `./check`
 - `skills/python-template/python-template/scripts/new_project.py` makes a project from the template. It fails when any old name or the template's description is left, so new template text that must change per project belongs either in the script or in `SKILL.md`'s "Make it theirs".
 - `plugins/python-template/` is the Claude Code wrapper: `.claude-plugin/plugin.json`, a README, and `skills`, a symlink into `skills/python-template`. Do not replace the symlink with real files.
 - `.claude/hooks` and `.claude/settings.json` are symlinks to the template's. `guard.py` and `gate.py` guard this repository too; `post-edit.sh` does not, because the root has no `pyproject.toml`.
+- The template's hook rules live only in its `.claude/hooks/`. `.codex/hooks.json`, `.agents/hooks.json`, `.opencode/plugins/checks.js` and `.pi/extensions/checks.ts` only call them, the last two through `adapter.mjs`. Antigravity runs its hooks from `.agents/`, so those paths start with `../`. No check runs the harnesses themselves: after changing one of these files, try it in that harness.
 - `ruff.toml` lints the scripts with the template's rules.
 
 ## Rules for changes
