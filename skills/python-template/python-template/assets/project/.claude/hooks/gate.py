@@ -85,7 +85,7 @@ SUPPRESSION = re.compile(
 )
 # The same, in words only pyproject.toml gives that meaning.
 CONFIG_SUPPRESSION = re.compile(
-    r"disable_error_code|follow_imports|fail_under|exclude|omit\b"
+    r"disable_error_code|max-complexity|follow_imports|fail_under|exclude|omit\b"
 )
 # Files that are the checks: any change to one is shown to the user.
 CHECKS = re.compile(

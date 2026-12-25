@@ -31,7 +31,7 @@ This is what a new project gets:
 
 | When | What runs | If it fails |
 |---|---|---|
-| 1. Before a shell command | `guard.py` looks for `pip install`, blanket `git add`, skipped git hooks (`--no-verify`, `SKIP=`), and installing a package that isn't on PyPI or is under 30 days old | The command is refused |
+| 1. Before a shell command | `guard.py` looks for `pip install`, blanket `git add`, skipped git hooks (`--no-verify`, `SKIP=`), throwing away uncommitted work (`git reset --hard`, `git clean -f`), force pushes, printing a `.env` file, and installing a package that isn't on PyPI or is under 30 days old | The command is refused |
 | 2. After a file edit | `post-edit.sh` runs ruff fix and format on `.py` files, and checks that `pyproject.toml` still matches `uv.lock` | The agent gets whatever ruff couldn't fix |
 | 3. When a turn ends, or a subagent that edited files finishes | `./check`, if anything changed since it last passed | The agent is sent back once. If it fails again, the turn ends and you're told |
 | 4. On `git commit` | ruff, import-linter, gitleaks (secrets), typos, hadolint (Dockerfile), `uv.lock` in sync, and basic file checks (whitespace, YAML/TOML, large files, merge conflicts, leftover debuggers) | The commit is blocked |
@@ -52,10 +52,11 @@ It stops at the first failure.
 
 | Step | Catches |
 |---|---|
-| ruff | Style, likely bugs, complexity |
+| ruff | Style, likely bugs, too many branches |
+| complexipy | Functions that are too hard to follow |
 | mypy (strict) | Type errors |
 | import-linter | A module importing across a boundary |
-| semgrep | 13 house rules, such as no `noqa` and no skipped tests |
+| semgrep | 15 house rules, such as no `noqa`, no skipped tests, no unfinished functions, and no mocking the function a test calls |
 | vulture | Dead code |
 | deptry | Undeclared or unused dependencies |
 | zizmor | Insecure CI workflows |
@@ -67,12 +68,13 @@ It stops at the first failure.
 
 1. pip-audit for known vulnerabilities (only reported)
 2. gitleaks over the branch's commits
-3. Changed test files 3 more times, in a new random order each time, to catch flaky tests
-4. mutmut, which makes small breaks in each changed module and lists the ones no test caught (only reported)
+3. diff-cover, which fails if under 90% of the changed lines are tested
+4. Changed test files 3 more times, in a new random order each time, to catch flaky tests
+5. mutmut, which makes small breaks in each changed module and lists the ones no test caught (only reported)
 
 ## CI
 
-GitHub Actions runs on pull requests and pushes to main. It repeats `./check` except for the `AGENTS.md` step, adds the commit checks, pip-audit and a gitleaks scan of every commit, and runs the tests on Python 3.12, 3.13 and 3.14 with more Hypothesis examples. Every Monday it does all of that again and runs mutmut over all of `src/`.
+GitHub Actions runs on pull requests and pushes to main. It repeats `./check` except for the `AGENTS.md` step, adds the commit checks, pip-audit and a gitleaks scan of every commit, and runs the tests on Python 3.12, 3.13 and 3.14 with more Hypothesis examples. On a pull request it also checks the coverage of the changed lines. Every Monday it does all of that again and runs mutmut over all of `src/`.
 
 It doesn't repeat the changed tests or run the `agy` review.
 

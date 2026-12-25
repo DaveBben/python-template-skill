@@ -1,0 +1,92 @@
+rules:
+  - id: no-mocking-the-subject
+    languages: [python]
+    severity: ERROR
+    paths:
+      include:
+        - "tests/**"
+    patterns:
+      - pattern-either:
+          # The test calls $M.$F after it replaced $F on $M.
+          - patterns:
+              - pattern: $M.$F(...)
+              - pattern-either:
+                  - pattern-inside: |
+                      with patch.object($M, "$F", ...):
+                        ...
+                  - pattern-inside: |
+                      with mock.patch.object($M, "$F", ...):
+                        ...
+                  - pattern-inside: |
+                      with patch.object($M, "$F", ...) as $A:
+                        ...
+                  - pattern-inside: |
+                      with mock.patch.object($M, "$F", ...) as $A:
+                        ...
+                  - pattern-inside: |
+                      monkeypatch.setattr($M, "$F", ...)
+                      ...
+                  - pattern-inside: |
+                      mocker.patch.object($M, "$F", ...)
+                      ...
+                  - pattern-inside: |
+                      $A = mocker.patch.object($M, "$F", ...)
+                      ...
+                  - pattern-inside: |
+                      @patch.object($M, "$F", ...)
+                      def $T(...):
+                        ...
+                  - pattern-inside: |
+                      @mock.patch.object($M, "$F", ...)
+                      def $T(...):
+                        ...
+          # The same through the dotted path patch() takes.
+          - patterns:
+              - pattern: $M.$F(...)
+              - pattern-either:
+                  - pattern-inside: |
+                      with patch("$PATH", ...):
+                        ...
+                  - pattern-inside: |
+                      with mock.patch("$PATH", ...):
+                        ...
+                  - pattern-inside: |
+                      with patch("$PATH", ...) as $A:
+                        ...
+                  - pattern-inside: |
+                      with mock.patch("$PATH", ...) as $A:
+                        ...
+                  - pattern-inside: |
+                      monkeypatch.setattr("$PATH", ...)
+                      ...
+                  - pattern-inside: |
+                      mocker.patch("$PATH", ...)
+                      ...
+                  - pattern-inside: |
+                      $A = mocker.patch("$PATH", ...)
+                      ...
+                  - pattern-inside: |
+                      @patch("$PATH", ...)
+                      def $T(...):
+                        ...
+                  - pattern-inside: |
+                      @mock.patch("$PATH", ...)
+                      def $T(...):
+                        ...
+              - metavariable-pattern:
+                  metavariable: $PATH
+                  language: python
+                  pattern-either:
+                    - pattern: $PKG.$M.$F
+                    - pattern: $M.$F
+      # wraps= still runs the real code.
+      - pattern-not-inside: |
+          with $P(..., wraps=$W, ...):
+            ...
+      - pattern-not-inside: |
+          with $P(..., wraps=$W, ...) as $A:
+            ...
+    message: >-
+      This test replaces $F with a mock and then calls it, so it checks the mock
+      and passes whatever the real code does. Call the real function, and replace
+      only what it depends on: the network, the clock, another service.

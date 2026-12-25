@@ -35,6 +35,8 @@ Semgrep scans only files git tracks: `git add` a new file before you rely on a c
 | `no-type-ignore` | A `# type: ignore` or `# mypy: ignore-errors` comment; fix the type, narrow it, or cast with a reason |
 | `no-skipped-tests` | `@pytest.mark.skip` or `pytest.skip()`; `skipif` with a reason stays allowed |
 | `no-assertless-tests` | A `test_*` function with no `assert`, `pytest.raises`, Playwright `expect(...).to_*()`, `.assert*()` call or `assert_*` helper |
+| `no-mocking-the-subject` | A test calling the function it has just replaced with a mock; `wraps=` stays allowed |
+| `no-unfinished-code` | `raise NotImplementedError` in `src/` outside an `@abstractmethod` |
 | `no-wall-clock-upper-bound` | A test asserting an upper bound on real elapsed time; a lower bound stays allowed |
 | `no-suppress-in-tests` | `contextlib.suppress` inside a test or a fixture |
 | `no-assert-in-fake` | An `assert` inside a test helper class whose name does not start with `Test` |
@@ -42,7 +44,7 @@ Semgrep scans only files git tracks: `git add` a new file before you rely on a c
 | `errors-live-in-exceptions` | A public `*Error` class in `src/` outside `exceptions.py` |
 | `frozen-dataclass-mutable-field` | A `list`, `dict` or `set` field on a `@dataclass(frozen=True)` |
 
-The codebase had no violation of any of the 13 when they were added, once the one `# type: ignore` in the tests was typed properly.
+The codebase had no violation of any of the 15 when they were added, once the one `# type: ignore` in the tests was typed properly.
 They keep it that way.
 
 ## Fixtures

@@ -35,6 +35,8 @@ jobs:
         run: uv run ruff format --check .
       - name: Lint
         run: uv run ruff check .
+      - name: Complexity
+        run: uv run complexipy --no-ignore --failed --plain
       - name: Types
         run: uv run mypy src tests .claude/hooks/guard.py .claude/hooks/gate.py
       - name: Import contracts
@@ -87,6 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the last step compares with the base branch
 
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
@@ -99,6 +102,12 @@ jobs:
       - run: uv run pytest --cov
         env:
           HYPOTHESIS_PROFILE: ci
+
+      - name: Coverage of the changed lines
+        if: github.event_name == 'pull_request'
+        run: |
+          uv run coverage xml -q
+          uv run diff-cover coverage.xml --compare-branch "origin/$GITHUB_BASE_REF" --fail-under 90
 
   mutants:
     if: github.event_name == 'schedule'

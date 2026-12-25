@@ -23,8 +23,8 @@ uv run example-project
 ## Run the checks
 
 ```bash
-./check         # format, lint, types, import contracts, semgrep, dead code, deptry, zizmor, tests with the coverage floor
-./check --full  # ./check, then pip-audit (reported, not gated), gitleaks over the branch, the changed test files 3 more times to catch flaky ones, and mutmut over the modules changed since main, or all of src/ when on main (survivors listed, not gated)
+./check         # format, lint, complexity, types, import contracts, semgrep, dead code, deptry, zizmor, tests with the coverage floor
+./check --full  # ./check, then pip-audit (reported, not gated), gitleaks over the branch, 90% coverage of the changed lines, the changed test files 3 more times to catch flaky ones, and mutmut over the modules changed since main, or all of src/ when on main (survivors listed, not gated)
 ./check --scheduled  # mutmut over all of src/, for CI's schedule; fails only when mutmut cannot run
 ```
 

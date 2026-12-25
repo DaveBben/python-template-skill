@@ -11,6 +11,9 @@ Refused:
   git commit --no-verify / -n, git push --no-verify, SKIP=<hook> before a
   command, setting core.hooksPath, and pre-commit uninstall: each skips the
   pre-commit hooks.
+  git reset --hard, git clean -f, git checkout or restore of the whole tree:
+  they throw away uncommitted work. git push --force: it throws away others'.
+  cat, grep and the like on a .env file: the secrets land in the transcript.
   uv add, uvx, uv tool install or uv run --with of a package PyPI does not have,
   or whose first release is under NEW_PACKAGE_DAYS old: a guard against
   slopsquatting, where an agent installs a hallucinated name that an attacker
@@ -49,6 +52,9 @@ NEW_PACKAGE_DAYS = 30
 PIP = "Do not install with pip: it bypasses uv.lock. Add a dependency with `uv add <pkg>` and build the environment with `uv sync`."
 GIT_ADD = "Do not stage with `git add -A`, `--all`, `.` or `*`: a blanket add sweeps in scratch files and secrets. Name each path: git add path/one path/two"
 NO_VERIFY = "Do not skip the pre-commit hooks (--no-verify, -n, SKIP=, core.hooksPath, uninstall). Fix what they report, then commit normally."
+DISCARD = "Do not throw away uncommitted work (git reset --hard, git clean -f, git checkout or restore of the whole tree): git cannot bring it back. `git reset --keep <commit>` stops before it loses a change, `git stash -u` sets changes aside, and naming one path discards only that. If all of it must go, ask the user to run it."
+FORCE = "Do not force-push: it deletes commits someone else may have pushed. If the user agreed to rewrite the branch, use --force-with-lease."
+ENV_FILE = "Do not print a .env file: its secrets would land in this conversation. `cut -d= -f1 .env` lists the names it sets."
 MISSING = "{name}: PyPI has no package named {name}. Check the name with the user before adding anything; an agent's guessed name is what attackers register."
 TOO_NEW = "{name} was first published {days} days ago. A package that new is a slopsquatting risk; ask the user to confirm it and add it themselves."
 
@@ -102,6 +108,14 @@ INDEX_FLAGS = {
 }
 # Pathspecs that name the whole tree: `.`, `./`, `././`, `:/`, `*`.
 WHOLE_TREE = re.compile(r"(\./)*(\.|\*)?/?|:/?\*?")
+# Programs that print a file, and those of them whose first argument is a pattern.
+SEARCHERS = {"grep", "egrep", "fgrep", "rg", "sed", "awk"}
+PRINTERS = SEARCHERS | {
+    "cat", "bat", "head", "tail", "less", "more", "nl", "tac", "sort", "strings",
+    "xxd", "od", "hexdump", "base64",
+}  # fmt: skip
+# .env, .env.local and .env*, but not the examples that are committed.
+SECRETS = re.compile(r"\.env(\*|\.(?!(example|sample|template|dist)$).+)?")
 # git's own options that take a separate value.
 GIT_VALUE_FLAGS = {
     "-C",
@@ -282,6 +296,8 @@ class Guard:
             return PIP if "install" in args else None
         if PYTHON.fullmatch(program):
             return self.run_args(args, set())
+        if prints_secrets(program, args):
+            return ENV_FILE
         handler = self.handlers.get(program)
         return handler(args) if handler else None
 
@@ -444,6 +460,10 @@ def git_reason(args: list[str]) -> str | None:
     sub, rest = args[i : i + 1], args[i + 1 :]
     if sub in (["add"], ["stage"]) and any(blanket(a) for a in rest):
         return GIT_ADD
+    if sub and discards(sub[0], rest):
+        return DISCARD
+    if sub == ["push"] and (short_flag(rest, "f") or "--force" in rest):
+        return FORCE
     skips = (
         (
             sub in (["commit"], ["push"], ["merge"])
@@ -461,6 +481,38 @@ def git_reason(args: list[str]) -> str | None:
         or (sub == ["config"] and any(a.lower() == "core.hookspath" for a in rest))
     )
     return NO_VERIFY if skips else None
+
+
+def discards(sub: str, rest: list[str]) -> bool:
+    """Whether `git sub rest` throws away uncommitted work across the tree."""
+    named = [a for a in rest if not a.startswith("-")]
+    whole = any(WHOLE_TREE.fullmatch(a) for a in named if a)
+    if sub == "reset":
+        return any(long_option(a, "--hard") for a in rest)
+    if sub == "clean":
+        dry = short_flag(rest, "n") or "--dry-run" in rest
+        force = short_flag(rest, "f") or "--force" in rest
+        return force and not dry and (whole or not named)
+    if sub == "restore":
+        staged = short_flag(rest, "S") or "--staged" in rest
+        return whole and (not staged or short_flag(rest, "W") or "--worktree" in rest)
+    return sub == "checkout" and (whole or short_flag(rest, "f") or "--force" in rest)
+
+
+def short_flag(args: list[str], letter: str) -> bool:
+    """Whether args give a one-letter option, alone or in a cluster such as -fdx."""
+    return any(re.fullmatch(rf"-[a-zA-Z]*{letter}[a-zA-Z]*", a) for a in args)
+
+
+def prints_secrets(program: str, args: list[str]) -> bool:
+    """Whether the command would print what a .env file holds."""
+    if program not in PRINTERS:
+        return False
+    if program in SEARCHERS:
+        if program not in ("sed", "awk") and any(short_flag(args, x) for x in "qcl"):
+            return False  # it answers yes, no or how many
+        args = after_options(args)[1:]
+    return any(SECRETS.fullmatch(Path(a).name) for a in args)
 
 
 def blanket(arg: str) -> bool:
@@ -573,6 +625,21 @@ def self_test() -> None:
         "GIT_CONFIG_KEY_0=core.hooksPath git commit -m x": NO_VERIFY,
         "env -u X SKIP=check git push": NO_VERIFY,
         "pre-commit uninstall": NO_VERIFY,
+        "git reset --hard": DISCARD,
+        "git reset -q --hard HEAD~1": DISCARD,
+        "git clean -fdx": DISCARD,
+        "git clean -d --force .": DISCARD,
+        "git checkout -- .": DISCARD,
+        "git checkout -f main": DISCARD,
+        "git restore .": DISCARD,
+        "git restore --staged --worktree .": DISCARD,
+        "git fetch && git push -f origin x": FORCE,
+        "git push --force": FORCE,
+        "cat .env": ENV_FILE,
+        "head -5 sub/.env.local | sort": ENV_FILE,
+        "grep KEY .env": ENV_FILE,
+        "cat .env*": ENV_FILE,
+        'echo "$(cat .env)"': ENV_FILE,
         "uv run pre-commit uninstall": NO_VERIFY,
         "uvx no-such-pkg": MISSING.format(name="no-such-pkg"),
         "uvx --from no-such-pkg tool": MISSING.format(name="no-such-pkg"),
@@ -615,6 +682,22 @@ def self_test() -> None:
         "git commit --no-edit -m x",
         "git log --no-merges",
         "uvx requests",
+        "git reset HEAD src/a.py",
+        "git reset --keep HEAD~1",
+        "git clean -nfd",
+        "git clean -fd build",
+        "git checkout main",
+        "git checkout -b feat",
+        "git checkout -- src/a.py",
+        "git restore --staged .",
+        "git push --force-with-lease",
+        "git push --follow-tags",
+        "cat .env.example",
+        "cp .env.example .env",
+        "grep -rn .env src",
+        "grep -q '^KEY=' .env",
+        "cut -d= -f1 .env",
+        "ls -la .env",
         "uvx python3.12 --version",
         "uvx python@3.12",
         "uvx python3.13t",

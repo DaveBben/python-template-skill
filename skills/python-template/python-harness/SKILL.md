@@ -3,7 +3,7 @@ name: python-harness
 description: "Use when auditing, retrofitting, or tightening an existing Python repository's verification harness—formatters, linters, strict types, import contracts, Semgrep rules, fast ./check script, pre-commit/pre-push hooks, CI, browser smoke checks, or second-model PR/push review—or when turning a recurring bug or review finding into a permanent automated check ('audit this Python repo's checks', 'add ./check to this repo', 'harden this Python harness', 'turn this bug into a Semgrep rule or check'). Not for starting a brand-new Python project (use python-template), scoping requirements, or implementing product features."
 license: MIT
 metadata:
-  version: "3.5.0"
+  version: "3.6.0"
 ---
 # Python harness
 
@@ -31,12 +31,12 @@ Keep `./check` fast (**under ~10 s**) so it runs after every small step:
 
 Add these once the repo has real code, real users, or bugs that keep coming back:
 
-1. **Full `./check` (`--full`, `--scheduled`) and `tests/conftest.py`:** Hypothesis `dev`/`ci` profiles, 1 s per-test budget, `KEPT_ENV` (hides the machine's environment variables from tests), logging restore, `pip-audit`, `gitleaks`, 3 repeats of the changed tests, and diff-scoped `mutmut` (respects `CHECK_BASE=<branch>`, default `main`; mutates all of `src/` when on that branch or without one). On macOS, if `mutmut` segfaults with `httpx`/`requests`/`urllib`, add an autouse fixture setting `monkeypatch.setenv("no_proxy", "*")`.
+1. **Full `./check` (`--full`, `--scheduled`) and `tests/conftest.py`:** Hypothesis `dev`/`ci` profiles, 1 s per-test budget, `KEPT_ENV` (hides the machine's environment variables from tests), logging restore, `pip-audit`, `gitleaks`, `diff-cover` (90% of the changed lines), 3 repeats of the changed tests, and diff-scoped `mutmut` (respects `CHECK_BASE=<branch>`, default `main`; mutates all of `src/` when on that branch or without one). On macOS, if `mutmut` segfaults with `httpx`/`requests`/`urllib`, add an autouse fixture setting `monkeypatch.setenv("no_proxy", "*")`.
 2. **Architectural boundaries (`import-linter`):** exhaustive layer and independence contracts in `[tool.importlinter]` with plain-English `name` strings so violations explain the broken contract.
 3. **Custom `.semgrep/` rules:** copy `.semgrepignore` and `.semgrep/` and run `uv run semgrep --config .semgrep --error --quiet --disable-nosem`.
-   * **9 universal rules:** `no-noqa`, `no-type-ignore`, `no-skipped-tests`, `no-assertless-tests`, `no-wall-clock-upper-bound`, `no-suppress-in-tests`, `no-assert-in-fake`, `frozen-dataclass-mutable-field`, `logger-name-from-dunder-name`.
+   * **11 universal rules:** `no-noqa`, `no-type-ignore`, `no-skipped-tests`, `no-assertless-tests`, `no-mocking-the-subject`, `no-unfinished-code`, `no-wall-clock-upper-bound`, `no-suppress-in-tests`, `no-assert-in-fake`, `frozen-dataclass-mutable-field`, `logger-name-from-dunder-name`.
    * **4 project-convention rules** (skip unless centralizing exceptions/logging): `raise-project-error`, `errors-live-in-exceptions`, `no-broad-except-rewrap`, `no-logging-reconfiguration`.
-4. **Hygiene & coverage:** `vulture` (with `vulture_whitelist.py`), `deptry`, `pytest-cov` (`branch = true`, ratcheted upward—never lower `fail_under`), `hypothesis`, `zizmor --offline`.
+4. **Hygiene & coverage:** `complexipy --no-ignore` (cognitive complexity; start the limit at the worst function's score and lower it), `vulture` (with `vulture_whitelist.py`), `deptry`, `pytest-cov` (`branch = true`, ratcheted upward—never lower `fail_under`), `hypothesis`, `zizmor --offline`.
 5. **Checks for what the project touches:** a browser, a device, a database or another service. See section 3.
 6. **Second-model review before push / PR:** copy `.claude/hooks/` and the hook file of each agent in use (below), and the `second-model-review` `pre-push` entry from `.pre-commit-config.yaml` so `agy` reviews each feature branch on its first push, and again before the pull request opens if it has new commits. It is skipped when `agy` is absent or `GATE_REVIEW=off`.
 7. **Turn-end hook (`gate.py stop`), only when asked:** it runs `./check` when a turn ends with a changed tree, which suits unattended runs. New projects from the template have it on. In an existing repository, say that it also interrupts pauses with failing tests, and let the person choose. Keep `./check` under 10 s with it.

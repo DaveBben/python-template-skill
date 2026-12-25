@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # The repository's check command. Stops at the first failure.
-#   ./check         format, lint, types, import contracts, semgrep rules, dead
-#                   code, dependency hygiene, workflow security, the hook
-#                   self-tests, and the tests with the coverage floor
+#   ./check         format, lint, complexity, types, import contracts, semgrep
+#                   rules, dead code, dependency hygiene, workflow security, the
+#                   hook self-tests, and the tests with the coverage floor
 #   ./check --full  ./check, then pip-audit, gitleaks over the branch's commits,
-#                   the test files changed since main 3 more times,
-#                   and mutmut over the modules changed since main, or over all
+#                   the coverage of the lines changed since main, the test
+#                   files changed since main 3 more times, and mutmut over the modules changed since main, or over all
 #                   of src/ on main itself or with no main to compare. Reports
 #                   known vulnerabilities and surviving mutants, and fails on
 #                   neither. Fails when mutmut cannot run, or a test fails
@@ -25,6 +25,9 @@ fail() { echo "$*" >&2; exit 1; }
 # Survivors are listed and never gated, because some mutants no test can kill.
 # gate.py reads the indented lines below and hands them to the agent.
 mutmut_report() {
+  # mutmut copies tests/ in and never deletes, so a test file since renamed or
+  # removed would still run there, against code that has moved on.
+  rm -rf mutants/tests
   if ! out=$(uv run mutmut run "$@" 2>&1); then
     echo "$out" | tail -n 30
     fail "mutmut could not run, so no mutant was tested. The usual cause is a test that reads a file outside src/ and tests/, which mutmut does not copy into mutants/: name the file in also_copy under [tool.mutmut] in pyproject.toml."
@@ -77,6 +80,9 @@ esac
 
 uv run ruff format --check .
 uv run ruff check .
+# --no-ignore: a `# complexipy: ignore` comment must not switch it off.
+uv run complexipy --no-ignore --failed --plain ||
+  fail "The functions above are too hard to follow (limit 15). Split out the nested part under a name that says what it does, or return early. Never raise the limit."
 uv run mypy src tests .claude/hooks/guard.py .claude/hooks/gate.py
 uv run lint-imports
 # --disable-nosem: a `# nosemgrep` comment must not switch a rule off.
@@ -128,8 +134,13 @@ mcp under semgrep, waits for that package's next release: uv tree --invert --pac
   fi
 
   if [ -z "$base" ]; then
-    echo "repeated tests: no $base_ref branch to diff against; skipped"
+    echo "changed lines and repeated tests: no $base_ref branch to diff against; skipped"
   else
+    # fail_under covers all of src/, so in a large project new code could go
+    # untested under it. This asks the same of the changed lines alone.
+    uv run coverage xml -q
+    uv run diff-cover coverage.xml --compare-branch "$base" --include-untracked --fail-under 90 ||
+      fail "Under 90% of the lines changed since $base_ref are tested. Test the lines listed above."
     repeat_changed_tests "$base"
   fi
 

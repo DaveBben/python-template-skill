@@ -1,0 +1,28 @@
+rules:
+  - id: no-unfinished-code
+    languages: [python]
+    severity: ERROR
+    paths:
+      include:
+        - "src/**"
+    patterns:
+      - pattern-either:
+          - pattern: raise NotImplementedError
+          - pattern: raise NotImplementedError(...)
+      - pattern-not-inside: |
+          @abstractmethod
+          def $F(...):
+            ...
+      - pattern-not-inside: |
+          @abc.abstractmethod
+          def $F(...):
+            ...
+      - pattern-not-inside: |
+          @abstractmethod
+          async def $F(...):
+            ...
+    message: >-
+      This function is not written yet, and coverage does not count the line, so
+      nothing else reports it. Write it, or remove it until it is needed. If
+      subclasses must supply it, mark it @abstractmethod. If the input is what
+      is not supported, raise a subclass of ExampleProjectError that says so.

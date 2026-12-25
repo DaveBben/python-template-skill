@@ -10,7 +10,9 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "complexipy>=9.0.0",
     "deptry>=0.25.1",
+    "diff-cover>=12.0.0",
     "hypothesis>=6.168.5",
     "import-linter>=2.15",
     "mutmut>=3.8.0",
@@ -70,7 +72,7 @@ select = [
     "A", "C4", "DTZ", "PIE", "RET", "TC", "ARG", "FURB", "TRY", "PLE",
     "PLW", "PLR", "BLE", "C90", "N", "PGH", "PT", "TID", "G", "LOG",
     "EM", "RSE", "SLF", "FBT", "FLY", "T20", "ANN", "ERA", "W", "ASYNC",
-    "ISC", "INP", "YTT", "EXE", "PLR1702", "RUF029",
+    "ISC", "INP", "YTT", "EXE", "PLC0415", "PLR1702", "RUF029",
 ]
 ignore = [
     # Line length is the formatter's job.
@@ -114,6 +116,12 @@ allow-star-arg-any = true
 
 [tool.ruff.lint.isort]
 known-first-party = ["example_project"]
+
+[tool.complexipy]
+# Cognitive complexity: how hard a function is to follow. ruff's C90 counts
+# branches, so it scores ten flat ones the same as ten nested ones.
+paths = ["src"]
+max-complexity-allowed = 15
 
 [tool.mypy]
 mypy_path = "src"
