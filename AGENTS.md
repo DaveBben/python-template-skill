@@ -5,7 +5,7 @@
 Setup: `uvx pre-commit install`, for gitleaks and typos on commit.
 Definition of done: `./check`
 
-`./check` checks the plugin manifests, lints and self-tests `new_project.py`, makes a project with it in a temporary directory, and runs that project's own `./check`. `./check --full` adds pip-audit there, which reports known vulnerabilities and fails on none of them.
+`./check` checks the plugin manifests, lints and self-tests `new_project.py`, makes a project with it in a temporary directory, and runs that project's own `./check` and commit hooks. `./check --full` adds pip-audit there, which reports known vulnerabilities and fails on none of them.
 
 ## Key files
 

@@ -3,7 +3,7 @@ name: python-harness
 description: "Use when auditing, retrofitting, or tightening an existing Python repository's verification harness—formatters, linters, strict types, import contracts, Semgrep rules, fast ./check script, pre-commit/pre-push hooks, CI, browser smoke checks, or second-model PR/push review—or when turning a recurring bug or review finding into a permanent automated check ('audit this Python repo's checks', 'add ./check to this repo', 'harden this Python harness', 'turn this bug into a Semgrep rule or check'). Not for starting a brand-new Python project (use python-template), scoping requirements, or implementing product features."
 license: MIT
 metadata:
-  version: "3.6.0"
+  version: "3.6.1"
 ---
 # Python harness
 

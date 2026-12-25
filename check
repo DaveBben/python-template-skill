@@ -2,7 +2,7 @@
 # The repository's check. Stops at the first failure.
 #   ./check         the plugin manifests, the script's lint and self-test, then a
 #                   project made from the template with the steps SKILL.md gives,
-#                   and that project's own ./check
+#                   that project's own ./check, and its commit hooks
 #   ./check --full  ./check, then pip-audit in that project, reported and not
 #                   gated. Its gitleaks and mutmut steps need a branch history
 #                   a fresh project lacks.
@@ -58,6 +58,10 @@ uv run ruff check --fix --quiet . && uv run ruff format --quiet .
 # LOG_LEVEL=verbose is no logging level: it fails the tests unless conftest.py
 # hides the machine's environment from them.
 LOG_LEVEL=verbose ./check
+# The first commit in a new project runs these. Staged, because the check for
+# large files looks only at files being added.
+git add .
+uv run pre-commit run --all-files
 
 if [ "$mode" = --full ]; then
   # Reported, not gated, as in the template's own ./check --full.

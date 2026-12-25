@@ -341,9 +341,12 @@ def survivors(out: str) -> str | None:
     names = [line.strip() for line in SURVIVOR.findall(out)]
     if not names:
         return None
-    more = len(names) - SURVIVOR_CAP
+    # ./check lists only the first ones, and says how many there are.
+    said = re.search(r"^mutmut: (\d+) mutants", out, re.MULTILINE)
+    count = int(said[1]) if said else len(names)
+    more = count - len(names[:SURVIVOR_CAP])
     return (
-        f"./check --full passed, and mutmut found {len(names)} mutants no test caught. "
+        f"./check --full passed, and mutmut found {count} mutants no test caught. "
         "Each means a test let that change to the code through. Before you report "
         "the work as done, look at each with `uv run mutmut show <name>`: strengthen "
         "the test that should have caught it, or say why no caller could tell the "
@@ -1019,6 +1022,10 @@ def _ask_scenarios(parent: str) -> None:
     assert "survived" not in again, "a tree that already passed lists no mutants"
     assert '"ask"' in again, "but still asks about the suppression"
     assert survivors("mutmut: every mutant was caught\n") is None, "no survivors"
+    many = survivors("mutmut: 90 mutants no test\n    a.b.x_f__mutmut_1: survived\n")
+    assert many, "a capped list is still reported"
+    assert "found 90 mutants" in many, "with the real count"
+    assert "and 89 more" in many, "and how many are not shown"
     ask = (OK, out, "")
     told = json.loads(adapt("codex", "pr", ask)[1])
     assert list(told) == ["systemMessage"], "Codex cannot ask, so it is told"

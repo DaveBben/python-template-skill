@@ -23,7 +23,7 @@ fail() { echo "$*" >&2; exit 1; }
 # mutants no test caught. `mutmut run` exits 0 when mutants survive, so a
 # non-zero exit is mutmut itself failing, and no mutant was tested: that fails.
 # Survivors are listed and never gated, because some mutants no test can kill.
-# gate.py reads the indented lines below and hands them to the agent.
+# gate.py reads the count and the indented lines below and hands them to the agent.
 mutmut_report() {
   # mutmut copies tests/ in and never deletes, so a test file since renamed or
   # removed would still run there, against code that has moved on.
@@ -41,11 +41,16 @@ mutmut_report() {
     echo "mutmut: every mutant was caught"
     return
   fi
-  echo "mutmut: $(echo "$survivors" | wc -l | tr -d ' ') mutants no test caught; not gated. Each one means a test let"
+  count=$(echo "$survivors" | wc -l | tr -d ' ')
+  echo "mutmut: $count mutants no test caught; not gated. Each one means a test let"
   echo "the change through: see it with 'uv run mutmut show <name>', then strengthen"
   echo "the test that should have caught it, or confirm no caller could tell the"
   echo "difference. Do not add a test only to kill one."
-  echo "$survivors"
+  echo "By module:"
+  echo "$survivors" | sed -E 's/^ *(.*)\.[^.]*: [a-z ]+$/\1/' | sort | uniq -c | sort -rn
+  # A large module can have hundreds, too many to read in a push's output.
+  echo "$survivors" | sed -n '1,40p'
+  [ "$count" -le 40 ] || echo "and $((count - 40)) more: uv run mutmut results"
 }
 
 # Run the test files changed since $1 three more times. pytest-randomly shuffles

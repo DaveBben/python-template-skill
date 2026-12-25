@@ -14,6 +14,7 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-added-large-files
+        exclude: ^uv\.lock$ # generated, and past the 500 KB limit
       - id: check-merge-conflict
       - id: debug-statements
 
@@ -79,6 +80,8 @@ repos:
           *) exec ./check ;;
           esac'
         language: system
+        # Without it a push that passes hides the mutants no test caught.
+        verbose: true
         always_run: true
         pass_filenames: false
         stages: [pre-push]
