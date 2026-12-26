@@ -5,8 +5,9 @@
 #                   hook self-tests, and the tests with the coverage floor
 #   ./check --full  ./check, then pip-audit, gitleaks over the branch's commits,
 #                   the coverage of the lines changed since main, the test
-#                   files changed since main 3 more times, and mutmut over the modules changed since main, or over all
-#                   of src/ on main itself or with no main to compare. Reports
+#                   files changed since main 3 more times, and mutmut over the
+#                   functions changed since main, or over all of src/ on main
+#                   itself or with no main to compare. Reports
 #                   known vulnerabilities and surviving mutants, and fails on
 #                   neither. Fails when mutmut cannot run, or a test fails
 #                   a repeat. For a branch that merges into a branch other
@@ -19,7 +20,7 @@ cd "$(dirname "$0")"
 
 fail() { echo "$*" >&2; exit 1; }
 
-# Run mutmut over the given module globs (all of src/ with none) and list the
+# Run mutmut over the given mutant globs (all of src/ with none) and list the
 # mutants no test caught. `mutmut run` exits 0 when mutants survive, so a
 # non-zero exit is mutmut itself failing, and no mutant was tested: that fails.
 # Survivors are listed and never gated, because some mutants no test can kill.
@@ -29,10 +30,15 @@ mutmut_report() {
   # removed would still run there, against code that has moved on.
   rm -rf mutants/tests
   if ! out=$(uv run mutmut run "$@" 2>&1); then
+    # Not every function has a mutant: mutmut skips a decorated one, for example.
+    if [[ $out == *"but nothing matches"* ]]; then
+      echo "mutmut: the changed functions have nothing to mutate"
+      return
+    fi
     echo "$out" | tail -n 30
     fail "mutmut could not run, so no mutant was tested. The usual cause is a test that reads a file outside src/ and tests/, which mutmut does not copy into mutants/: name the file in also_copy under [tool.mutmut] in pyproject.toml."
   fi
-  # Each glob is <package>.<module>.*; a result line starts with that prefix.
+  # Each glob ends in *; a result line starts with what comes before it.
   prefixes=()
   for glob in "$@"; do prefixes+=(-e "    ${glob%\*}"); done
   [ ${#prefixes[@]} -gt 0 ] || prefixes=(-e "")
@@ -51,6 +57,35 @@ mutmut_report() {
   # A large module can have hundreds, too many to read in a push's output.
   echo "$survivors" | sed -n '1,40p'
   [ "$count" -le 40 ] || echo "and $((count - 40)) more: uv run mutmut results"
+}
+
+# Print a mutant glob for each function in src/ whose code differs from $1.
+# mutmut has no diff option, and mutating a changed module whole can take an hour.
+# Its own hashes and names are used, so the globs match the mutants it makes.
+changed_functions() {
+  uv run python - "$1" <<'EOF'
+import subprocess
+import sys
+from pathlib import Path
+
+from mutmut.mutation.file_mutation import compute_function_hashes
+from mutmut.utils.format_utils import get_mutant_name
+
+base = sys.argv[1]
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, encoding="utf-8").stdout
+
+
+changed = git("diff", "--relative", "--name-only", "--diff-filter=d", base, "--", "src/*.py")
+for name in changed.splitlines():
+    # A file the base lacks gives no hashes, so all its functions count as changed.
+    old = compute_function_hashes(git("show", f"{base}:./{name}"))
+    for function, code in compute_function_hashes(Path(name).read_text("utf-8")).items():
+        if old.get(function) != code:
+            print(get_mutant_name(Path(name), function) + "__mutmut_*")
+EOF
 }
 
 # Run the test files changed since $1 three more times. pytest-randomly shuffles
@@ -149,15 +184,14 @@ mcp under semgrep, waits for that package's next release: uv tree --invert --pac
     repeat_changed_tests "$base"
   fi
 
-  # mutmut has no diff option, so each module changed since the base is mutated
-  # whole. On the base branch itself, or with no base, a diff would hide work
-  # already committed there, so all of src/ is mutated.
+  # On the base branch itself, or with no base, a diff would hide work already
+  # committed there, so all of src/ is mutated.
   if [ -z "$base" ] || [ "$(git rev-parse --abbrev-ref HEAD)" = "$base_ref" ]; then
     mutmut_report
   else
-    globs=$(git diff --name-only --diff-filter=d "$base" -- 'src/*.py' | sed 's|^src/||; s|\.py$|.*|; s|/|.|g')
+    globs=$(changed_functions "$base")
     if [ -z "$globs" ]; then
-      echo "mutmut: no source changed since $base_ref; skipped"
+      echo "mutmut: no function changed since $base_ref; skipped"
     else
       # set -f: the globs are mutmut's to match, not the shell's.
       set -f

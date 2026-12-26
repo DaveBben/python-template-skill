@@ -37,7 +37,7 @@ Mutation testing by hand: `./check --scheduled`, then `uv run mutmut results`.
   `@pytest.mark.integration` is for one that drives a browser, a database or another process.
 * `@pytest.mark.manual` tests need a device, a credential or the network, and no hook or CI job runs them.
   Say in your report when you changed what one covers and did not run it.
-* `./check --full` compares with main, and on main it mutates all of `src/`. On a branch that merges into another branch, run `CHECK_BASE=<that branch> ./check --full`.
+* `./check --full` compares with main, and on main it mutates all of `src/`, which can take an hour in a large project: there, run `CHECK_BASE=origin/main ./check --full` to mutate only what you have not pushed. On a branch that merges into another branch, run `CHECK_BASE=<that branch> ./check --full`.
 * `./check --full` runs each changed test file 3 more times, in a new random order.
   A failure there is a flaky test: fix what it depends on, never retry it.
 * On macOS, a mutant mutmut reports as "segfault" is usually the system proxy lookup crashing after fork(), not the test.

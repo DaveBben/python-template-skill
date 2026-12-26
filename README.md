@@ -70,7 +70,7 @@ It stops at the first failure.
 2. gitleaks over the branch's commits
 3. diff-cover, which fails if under 90% of the changed lines are tested
 4. Changed test files 3 more times, in a new random order each time, to catch flaky tests
-5. mutmut, which makes small breaks in each changed module and lists the ones no test caught (only reported)
+5. mutmut, which makes small breaks in each changed function and lists the ones no test caught (only reported)
 
 ## CI
 
